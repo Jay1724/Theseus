@@ -1,0 +1,12 @@
+{
+  "name": "sample-bank-legacy",
+  "version": "3.2.0",
+  "private": true,
+  "main": "src/server/app.js",
+  "scripts": { "test": "node --test test/" },
+  "dependencies": {
+    "express": "4.17.1",
+    "jquery": "1.12.4",
+    "angular": "1.5.8"
+  }
+}

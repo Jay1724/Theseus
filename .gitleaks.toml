@@ -1,0 +1,8 @@
+# The sample-bank fixture deliberately contains fake credentials so the secret
+# scanner and redaction can be tested. They are not real.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fictional fixture credentials"
+paths = ['''tests/fixtures/sample-bank/repo/.*''', '''apps/pitch-prototype/index.html''', '''.*\.test\.ts''']

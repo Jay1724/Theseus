@@ -1,0 +1,58 @@
+{
+  "name": "theseus",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Theseus: governed legacy code modernisation platform (first vertical slice)",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "services/*",
+    "adapters/*",
+    "transformation-packs/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web \"npm run dev -w @theseus/api\" \"npm run dev -w @theseus/web\"",
+    "start": "npm run build -w @theseus/web && npm run start -w @theseus/api",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test",
+    "fixture:zip": "tsx tests/fixtures/make-zip.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.4.6",
+    "@fastify/multipart": "^10.1.9",
+    "@fastify/static": "^11.0.0",
+    "diff": "^9.0.0",
+    "fastify": "^5.12.8",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "yauzl": "^3.4.0",
+    "yazl": "^3.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "eslint": "^9.39.5",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theseus — legacy migration</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm engineering instrument, confident, no theatrics
+   IDEA: a shipwright's yard: the app is a ship rebuilt plank by plank while it sails
+   PICTURE: the working migration bench itself, with a hull whose planks turn new as code migrates
+   COLOUR and TYPE: bank blue field, white, new-plank cyan, weathered wood for legacy; Inter Tight + Inter, JetBrains Mono for code
+   LAYOUT: blue header with hull and progress, then source / analysis / migrated bench, fleet table on its own tab */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0f1e);--ink:light-dark(#0c1630,#e8edf8);--mute:light-dark(#566280,#9aa6c0);--line:light-dark(#dde3ee,#232d47);--panel:light-dark(#f7f9fd,#10182f);--field:light-dark(#ffffff,#0b1226);--sb:light-dark(#0033a1,#0a2a80);--new:#00a3e0;--wood:#b8996b;--hi:#e5484d;--md:#e89a0c;--lo:light-dark(#6b7590,#8c97b2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:'Inter Tight',Inter,sans-serif;line-height:1.05;margin:0;text-wrap:balance}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px)}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--field);padding:0 16px;font-weight:600;font-size:15px}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--new);outline-offset:2px}
+button.pri{background:var(--sb);border-color:var(--sb);color:#fff}button:disabled{opacity:.5;cursor:not-allowed}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+.mute{color:var(--mute)}.small{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:var(--sb);color:#fff;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,460px);gap:clamp(16px,4vw,48px);align-items:center}
+.hero h1{font-size:clamp(36px,5vw,52px);letter-spacing:-.01em}
+.hero p{margin:10px 0 0;max-width:56ch;color:#dbe5ff;font-size:17px}
+.hull svg{width:100%;height:auto;display:block}
+.hull .stat{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:#dbe5ff;margin-top:6px;flex-wrap:wrap}
+.hull .stat b{color:#fff;font-size:20px;font-family:'Inter Tight',sans-serif}
+.plank{transition:fill .6s ease}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header class="band hero">
+  <div>
+    <h1>Theseus</h1>
+    <p>Rebuild the app plank by plank, while it keeps sailing. Theseus reads legacy code, works out what it is and what's holding it back, then migrates it to today's standard.</p>
+  </div>
+  <div class="hull">
+    <svg id="ship" viewBox="0 0 420 130" role="img" aria-label="Hull showing migration progress"></svg>
+    <div class="stat"><span><b id="pct">0%</b> of lines rebuilt</span><span id="pcount">0 of 0 files</span></div>
+  </div>
+</header>
+
+<style>
+.tabs{display:flex;gap:4px;padding:0 max(5vw,16px);border-bottom:1px solid var(--line);flex-wrap:wrap;align-items:center}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--mute)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--new)}
+.engine{margin-inline-start:auto;font-size:13px;color:var(--mute);display:flex;align-items:center;gap:8px;padding:8px 0}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--lo);display:inline-block;flex:none}
+.dot.on{background:#21b35a}
+</style>
+<nav class="tabs" role="tablist">
+  <button role="tab" id="t-ws" aria-selected="true">Workbench</button>
+  <button role="tab" id="t-fl" aria-selected="false">Fleet</button>
+  <span class="engine"><span class="dot" id="edot"></span><span id="etext">Checking migration engine…</span></span>
+</nav>
+
+<style>
+.files{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+.chip{display:flex;align-items:center;gap:8px;font-weight:500;font-size:14px}
+.chip[aria-pressed=true]{border-color:var(--sb);box-shadow:inset 0 0 0 1px var(--sb)}
+.chip .st{width:8px;height:8px;border-radius:50%;background:var(--wood)}
+.chip .st.done{background:var(--new)}
+.ws{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:1150px){.ws{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.panel h2{font-size:20px}.ph{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.code{font:13px/1.6 'JetBrains Mono',ui-monospace,monospace;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:12px;height:460px;width:100%;resize:vertical;white-space:pre;tab-size:4;margin:0;overflow:auto}
+.drop{border:1.5px dashed var(--line);border-radius:10px;padding:10px;text-align:center;font-size:13px;color:var(--mute)}
+.drop.over{border-color:var(--new);color:var(--ink)}
+input.name{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--field);font-size:16px;flex:1}
+select{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--field);font-size:16px;max-width:100%}
+.lang{font-size:28px}.meter{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.meter i{display:block;height:100%;background:var(--new)}
+.ev{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:13px}
+.ev code{font:12px 'JetBrains Mono',monospace;color:var(--mute)}
+.smell{display:grid;grid-template-columns:10px minmax(0,1fr);gap:4px 10px;font-size:14px;padding:10px 0;border-top:1px solid var(--line)}
+.smell .dot{margin-top:7px}.sev-high{background:var(--hi)!important}.sev-med{background:var(--md)!important}.sev-low{background:var(--lo)!important}
+.smell p{margin:0;color:var(--mute);font-size:13px;grid-column:2}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}
+.figs div{background:var(--field);border:1px solid var(--line);border-radius:10px;padding:8px 4px}
+.figs b{display:block;font:700 22px 'Inter Tight',sans-serif;white-space:nowrap}.figs span{font-size:12px;color:var(--mute)}
+ul.std{margin:0;padding-inline-start:18px;font-size:14px;color:var(--mute)}
+.seg{display:flex;gap:4px}.seg button{min-height:36px;padding:0 12px;font-size:14px}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.notes h3{font-size:15px;margin:14px 0 6px}.notes ul{margin:0;padding-inline-start:18px;font-size:14px}
+.notes label{display:flex;gap:10px;font-size:14px;padding:4px 0;align-items:flex-start}.notes input{width:18px;height:18px;margin-top:2px;flex:none}
+.empty{display:grid;place-items:center;text-align:center;height:460px;border:1.5px dashed var(--line);border-radius:10px;color:var(--mute);padding:24px;font-size:15px}
+.msg{font-size:13px;padding:8px 12px;border-radius:8px;background:light-dark(#fff4e0,#2a2110)}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.note-line{font-size:13px;color:var(--mute);margin:16px 0 0}
+</style>
+<main id="ws" class="band">
+  <div class="files" id="files"></div>
+  <div class="ws">
+    <section class="panel" aria-label="Legacy source">
+      <div class="ph"><h2>Legacy source</h2><select id="force" aria-label="Source language"></select></div>
+      <input class="name" id="fname" aria-label="File name" spellcheck="false">
+      <textarea class="code" id="src" spellcheck="false" aria-label="Legacy code"></textarea>
+      <div class="drop" id="drop">Drop code files here, or <label style="text-decoration:underline;cursor:pointer">browse<input type="file" id="up" multiple hidden></label></div>
+    </section>
+    <section class="panel" aria-label="Analysis" id="ana"></section>
+    <section class="panel" aria-label="Migrated code" id="out"></section>
+  </div>
+  <p class="note-line">Prototype. The five legacy files are fictional samples written for this demo. Don't paste production code from bank systems here: live migrations are sent to Claude. Effort figures are rough and need calibrating with the dev teams.</p>
+</main>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.n,th.n{text-align:right;white-space:nowrap}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 10px;border-radius:99px;background:var(--line);white-space:nowrap}
+.pill.done{background:var(--new);color:#00213a}
+.fleet-top{display:flex;gap:24px;flex-wrap:wrap;margin-bottom:20px}
+.fleet-top div b{display:block;font:700 34px 'Inter Tight',sans-serif}.fleet-top div span{font-size:13px;color:var(--mute)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<section id="fl" class="band" hidden>
+  <h2 style="font-size:32px;margin-bottom:16px">The fleet</h2>
+  <div class="fleet-top" id="ftop"></div>
+  <table class="stack"><thead><tr><th>File</th><th>Detected</th><th class="n">Confidence</th><th>Target</th><th class="n">High risks</th><th class="n">Est. hours</th><th>Status</th></tr></thead><tbody id="ftab"></tbody></table>
+  <p class="note-line">Order of work: Theseus suggests migrating high-risk files first. Hours assume migration plus testing and are a starting point only.</p>
+</section>
+
+<script type="text/plain" id="s-objc">
+#import "AccountsViewController.h"
+#import "Account.h"
+
+@interface AccountsViewController () <NSURLConnectionDelegate, UITableViewDataSource>
+@property (nonatomic, retain) NSMutableData *responseData;
+@property (nonatomic, retain) NSArray *accounts;
+@end
+
+@implementation AccountsViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    NSURL *url = [NSURL URLWithString:@"http://api.example-bank.test/v1/accounts"];
+    NSURLRequest *request = [NSURLRequest requestWithURL:url];
+    [[NSURLConnection alloc] initWithRequest:request delegate:self];
+}
+
+- (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data {
+    [self.responseData appendData:data];
+}
+
+- (void)connectionDidFinishLoading:(NSURLConnection *)connection {
+    NSArray *json = [NSJSONSerialization JSONObjectWithData:self.responseData options:0 error:nil];
+    self.accounts = [Account accountsFromJSON:json];
+    [self.tableView reloadData];
+}
+
+- (void)connection:(NSURLConnection *)connection didFailWithError:(NSError *)error {
+    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Error"
+        message:@"Could not load accounts" delegate:nil
+        cancelButtonTitle:@"OK" otherButtonTitles:nil];
+    [alert show];
+    [alert release];
+}
+
+- (void)dealloc {
+    [_responseData release];
+    [_accounts release];
+    [super dealloc];
+}
+@end
+</script>
+<script type="text/plain" id="r-objc">
+import SwiftUI
+
+struct Account: Identifiable, Decodable {
+    let id: String
+    let name: String
+    let balance: Decimal
+}
+
+protocol AccountsService {
+    func fetchAccounts() async throws -> [Account]
+}
+
+struct AccountsAPI: AccountsService {
+    // HTTPS only: App Transport Security blocks plain HTTP
+    let baseURL = URL(string: "https://api.example-bank.test/v1")!
+
+    func fetchAccounts() async throws -> [Account] {
+        let (data, response) = try await URLSession.shared.data(from: baseURL.appending(path: "accounts"))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode([Account].self, from: data)
+    }
+}
+
+@MainActor
+final class AccountsViewModel: ObservableObject {
+    @Published private(set) var accounts: [Account] = []
+    @Published var errorMessage: String?
+    private let service: AccountsService
+
+    init(service: AccountsService = AccountsAPI()) { self.service = service }
+
+    func load() async {
+        do { accounts = try await service.fetchAccounts() }
+        catch { errorMessage = "Could not load accounts" }
+    }
+}
+
+struct AccountsView: View {
+    @StateObject private var model = AccountsViewModel()
+
+    var body: some View {
+        List(model.accounts) { account in
+            LabeledContent(account.name, value: account.balance, format: .currency(code: "ZAR"))
+        }
+        .task { await model.load() }
+        .alert("Error", isPresented: Binding(
+            get: { model.errorMessage != nil },
+            set: { if !$0 { model.errorMessage = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.errorMessage ?? "")
+        }
+    }
+}
+</script>
+<script type="text/plain" id="s-andr">
+package za.co.examplebank.legacy;
+
+import android.app.Activity;
+import android.os.AsyncTask;
+import android.os.Bundle;
+import android.widget.ArrayAdapter;
+import android.widget.ListView;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+
+public class TransactionsActivity extends Activity {
+    private ListView list;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_transactions);
+        list = (ListView) findViewById(R.id.transactions);
+        new LoadTransactions().execute("http://api.example-bank.test/v1/transactions");
+    }
+
+    private class LoadTransactions extends AsyncTask<String, Void, ArrayList<String>> {
+        @Override
+        protected ArrayList<String> doInBackground(String... urls) {
+            ArrayList<String> rows = new ArrayList<String>();
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(urls[0]).openConnection();
+                BufferedReader in = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+                String line;
+                while ((line = in.readLine()) != null) rows.add(line);
+                in.close();
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+            return rows;
+        }
+
+        @Override
+        protected void onPostExecute(ArrayList<String> rows) {
+            list.setAdapter(new ArrayAdapter<String>(TransactionsActivity.this,
+                android.R.layout.simple_list_item_1, rows));
+        }
+    }
+}
+</script>
+<script type="text/plain" id="r-andr">
+package za.co.examplebank.transactions
+
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import retrofit2.http.GET
+
+// Retrofit is built with an https:// base URL; plain HTTP is blocked by network security config
+interface TransactionsApi {
+    @GET("v1/transactions")
+    suspend fun transactions(): List<String>
+}
+
+sealed interface TransactionsState {
+    data object Loading : TransactionsState
+    data class Loaded(val rows: List<String>) : TransactionsState
+    data class Failed(val message: String) : TransactionsState
+}
+
+class TransactionsViewModel(private val api: TransactionsApi) : ViewModel() {
+    private val _state = MutableStateFlow<TransactionsState>(TransactionsState.Loading)
+    val state: StateFlow<TransactionsState> = _state.asStateFlow()
+
+    init { load() }
+
+    fun load() = viewModelScope.launch {
+        _state.value = TransactionsState.Loading
+        _state.value = try {
+            TransactionsState.Loaded(api.transactions())
+        } catch (e: java.io.IOException) {
+            TransactionsState.Failed("Could not load transactions")
+        }
+    }
+}
+
+@Composable
+fun TransactionsScreen(viewModel: TransactionsViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    when (val s = state) {
+        TransactionsState.Loading -> CircularProgressIndicator()
+        is TransactionsState.Failed -> Text(s.message)
+        is TransactionsState.Loaded -> LazyColumn {
+            items(s.rows) { row -> ListItem(headlineContent = { Text(row) }) }
+        }
+    }
+}
+</script>
+<script type="text/plain" id="s-ng">
+var app = angular.module('bankApp', []);
+
+app.controller('PaymentCtrl', function($scope, $http, $rootScope) {
+    $scope.beneficiaries = [];
+    $scope.amount = 0;
+
+    $http.get('http://api.example-bank.test/v1/beneficiaries')
+        .success(function(data) {
+            $scope.beneficiaries = data;
+        })
+        .error(function() {
+            $rootScope.globalError = 'Could not load beneficiaries';
+        });
+
+    $scope.pay = function(beneficiary) {
+        $.ajax({
+            url: '/v1/payments',
+            type: 'POST',
+            async: false,
+            data: { to: beneficiary.id, amount: $scope.amount },
+            success: function(res) {
+                $('#receipt').html('<b>Paid ' + res.reference + '</b>');
+                $scope.$apply();
+            }
+        });
+    };
+});
+</script>
+<script type="text/plain" id="r-ng">
+import { useEffect, useState } from "react";
+
+type Beneficiary = { id: string; name: string };
+type PaymentResult = { reference: string };
+
+const API = "https://api.example-bank.test/v1";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API}${path}`, {
+    headers: { "Content-Type": "application/json" },
+    ...init,
+  });
+  if (!res.ok) throw new Error(`Request failed: ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+export function PaymentForm() {
+  const [beneficiaries, setBeneficiaries] = useState<Beneficiary[]>([]);
+  const [amount, setAmount] = useState(0);
+  const [receipt, setReceipt] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [paying, setPaying] = useState(false);
+
+  useEffect(() => {
+    request<Beneficiary[]>("/beneficiaries")
+      .then(setBeneficiaries)
+      .catch(() => setError("Could not load beneficiaries"));
+  }, []);
+
+  async function pay(beneficiary: Beneficiary) {
+    setPaying(true);
+    try {
+      const res = await request<PaymentResult>("/payments", {
+        method: "POST",
+        body: JSON.stringify({ to: beneficiary.id, amount }),
+      });
+      setReceipt(res.reference); // rendered as text, never as HTML
+    } catch {
+      setError("Payment failed");
+    } finally {
+      setPaying(false);
+    }
+  }
+
+  return (
+    <section>
+      {error && <p role="alert">{error}</p>}
+      <input type="number" min={0} value={amount}
+        onChange={(e) => setAmount(Number(e.target.value))} />
+      <ul>
+        {beneficiaries.map((b) => (
+          <li key={b.id}>
+            {b.name}
+            <button disabled={paying} onClick={() => pay(b)}>Pay</button>
+          </li>
+        ))}
+      </ul>
+      {receipt && <p><b>Paid {receipt}</b></p>}
+    </section>
+  );
+}
+</script>
+<script type="text/plain" id="s-cob">
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. INTCALC.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 WS-BALANCE       PIC S9(11)V99 COMP-3.
+       01 WS-RATE          PIC 9V9(4) VALUE 0.0725.
+       01 WS-DAYS          PIC 9(3).
+       01 WS-INTEREST      PIC S9(11)V99 COMP-3.
+       01 WS-TIER          PIC X.
+       PROCEDURE DIVISION.
+       MAIN-PARA.
+           ACCEPT WS-BALANCE.
+           ACCEPT WS-DAYS.
+           IF WS-BALANCE > 100000
+               MOVE 'P' TO WS-TIER
+               GO TO PREMIUM-PARA
+           END-IF.
+           COMPUTE WS-INTEREST ROUNDED =
+               WS-BALANCE * WS-RATE * WS-DAYS / 365.
+           GO TO END-PARA.
+       PREMIUM-PARA.
+           COMPUTE WS-INTEREST ROUNDED =
+               WS-BALANCE * (WS-RATE + 0.0050) * WS-DAYS / 365.
+       END-PARA.
+           DISPLAY WS-INTEREST.
+           STOP RUN.
+</script>
+<script type="text/plain" id="r-cob">
+package za.co.examplebank.interest;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import org.springframework.stereotype.Service;
+
+@Service
+public class InterestCalculator {
+
+    private static final BigDecimal BASE_RATE = new BigDecimal("0.0725");
+    private static final BigDecimal PREMIUM_UPLIFT = new BigDecimal("0.0050");
+    private static final BigDecimal PREMIUM_THRESHOLD = new BigDecimal("100000");
+    private static final BigDecimal DAYS_IN_YEAR = new BigDecimal("365");
+
+    public enum Tier { STANDARD, PREMIUM }
+
+    public record InterestResult(Tier tier, BigDecimal interest) {}
+
+    /** Mirrors INTCALC: simple daily interest, premium uplift above R100 000. */
+    public InterestResult calculate(BigDecimal balance, int days) {
+        if (days < 0 || days > 999) {
+            throw new IllegalArgumentException("days must be 0-999 (PIC 9(3))");
+        }
+        Tier tier = balance.compareTo(PREMIUM_THRESHOLD) > 0 ? Tier.PREMIUM : Tier.STANDARD;
+        BigDecimal rate = tier == Tier.PREMIUM ? BASE_RATE.add(PREMIUM_UPLIFT) : BASE_RATE;
+
+        BigDecimal interest = balance
+                .multiply(rate)
+                .multiply(BigDecimal.valueOf(days))
+                .divide(DAYS_IN_YEAR, 2, RoundingMode.HALF_UP); // COBOL ROUNDED
+        return new InterestResult(tier, interest);
+    }
+}
+</script>
+<script type="text/plain" id="s-vb">
+Imports System.Data.SqlClient
+
+Partial Class StatementPage
+    Inherits System.Web.UI.Page
+
+    Protected Sub Page_Load(ByVal sender As Object, ByVal e As EventArgs) Handles Me.Load
+        On Error Resume Next
+        Dim accountNo As String = Request.QueryString("acc")
+        Dim conn As New SqlConnection("Server=db01;Database=Core;User Id=app;Password=Bank123!")
+        Dim cmd As New SqlCommand("SELECT TxDate, Description, Amount FROM Transactions WHERE AccountNo = '" & accountNo & "' ORDER BY TxDate DESC", conn)
+        conn.Open()
+        GridStatement.DataSource = cmd.ExecuteReader()
+        GridStatement.DataBind()
+        conn.Close()
+        Session("LastAccount") = accountNo
+    End Sub
+End Class
+</script>
+<script type="text/plain" id="r-vb">
+using Dapper;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+
+namespace ExampleBank.Statements;
+
+public record StatementLine(DateTime TxDate, string Description, decimal Amount);
+
+[ApiController]
+[Authorize]
+[Route("api/accounts/{accountNo}/statement")]
+public class StatementController(IConfiguration config, ILogger<StatementController> log) : ControllerBase
+{
+    [HttpGet]
+    public async Task<ActionResult<IEnumerable<StatementLine>>> Get(string accountNo)
+    {
+        // TODO: confirm the signed-in customer owns accountNo before querying
+        try
+        {
+            // Connection string comes from configuration or a secrets vault, never source code
+            await using var conn = new SqlConnection(config.GetConnectionString("Core"));
+            var lines = await conn.QueryAsync<StatementLine>(
+                "SELECT TxDate, Description, Amount FROM Transactions " +
+                "WHERE AccountNo = @accountNo ORDER BY TxDate DESC",
+                new { accountNo });
+            return Ok(lines);
+        }
+        catch (SqlException ex)
+        {
+            log.LogError(ex, "Statement query failed");
+            return Problem("Could not load statement");
+        }
+    }
+}
+</script>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const raw=id=>document.getElementById(id).textContent.replace(/^\n/,'').replace(/\s+$/,'')+'\n';
+const RANK={high:0,med:1,low:2};
+
+const T={
+ swift:{name:'Swift 5.10 + SwiftUI',ext:'swift',std:['async/await concurrency and URLSession','SwiftUI views with an observable view model','Codable models and Decimal for money','Keychain for tokens and PINs, HTTPS only']},
+ uikit:{name:'Swift 5.10 + UIKit',ext:'swift',std:['async/await concurrency','UIKit with diffable data sources','Codable models, Decimal for money']},
+ kotlin:{name:'Kotlin 2 + Jetpack Compose',ext:'kt',std:['Coroutines and Flow instead of AsyncTask/threads','Compose UI with a ViewModel and UI state','Retrofit or Ktor over HTTPS','Android Keystore for secrets']},
+ react:{name:'TypeScript + React',ext:'tsx',std:['Strict TypeScript types','Function components and hooks','fetch with async/await and error states','No raw HTML injection']},
+ angular:{name:'TypeScript + Angular (current)',ext:'ts',std:['Standalone components and signals','HttpClient with typed responses','Strict TypeScript']},
+ java:{name:'Java 21 + Spring Boot 3',ext:'java',std:['Records and enums for data','BigDecimal with explicit rounding for money','Constructor injection, unit-testable services','Jakarta namespace, parameterised SQL']},
+ ktspring:{name:'Kotlin + Spring Boot 3',ext:'kt',std:['Data classes, null safety','BigDecimal for money','Coroutines where I/O bound']},
+ csharp:{name:'C# 12 + ASP.NET Core 8',ext:'cs',std:['Async controllers or minimal APIs','Parameterised queries (Dapper or EF Core)','Secrets from configuration or a vault','Authorisation on every endpoint']},
+ pgsql:{name:'PostgreSQL PL/pgSQL',ext:'sql',std:['Bind variables, no dynamic SQL concatenation','Explicit exception handling']}
+};
+
+const LANGS=[
+ {id:'objc',name:'Objective-C',era:'iOS, pre-Swift',exts:['.m','.mm','.h'],f:8,targets:['swift','uikit'],
+  sig:[[/@implementation\b/,5,'@implementation'],[/@interface\b/,4,'@interface'],[/#import\s+[<"]/,3,'#import'],[/@property\s*\(/,3,'@property'],[/\bNS[A-Z]\w+/,2,'Foundation NS types'],[/\[\s*\w+\s+\w+/,1,'Message send syntax']],
+  smells:[[/NSURLConnection/,'high','NSURLConnection is deprecated','Move to URLSession with async/await'],[/UIAlertView/,'high','UIAlertView was removed from iOS','Use SwiftUI .alert or UIAlertController'],[/\b(release|autorelease|retain)\]|\(.*retain.*\)/,'high','Manual memory management (MRC)','ARC in Swift removes retain/release'],[/UIWebView/,'high','UIWebView is rejected by the App Store','Use WKWebView'],[/dispatch_async/,'low','GCD callbacks','Use structured concurrency'],[/NSUserDefaults.*(password|pin|token)/i,'high','Secrets in NSUserDefaults','Store in the Keychain']]},
+ {id:'andr',name:'Java (Android)',era:'Android View system',exts:['.java'],f:7,targets:['kotlin'],
+  sig:[[/import\s+android\./,5,'android.* imports'],[/extends\s+(Activity|AppCompatActivity|Fragment)\b/,4,'Activity subclass'],[/findViewById\s*\(/,3,'findViewById'],[/void\s+on(Create|Resume|Start)\s*\(/,2,'Lifecycle callbacks'],[/@Override/,1,'@Override']],
+  smells:[[/\bAsyncTask\b/,'high','AsyncTask is deprecated (API 30)','Use Kotlin coroutines in a ViewModel'],[/HttpURLConnection/,'med','Hand-rolled HTTP client','Use Retrofit or Ktor'],[/printStackTrace\(\)/,'med','Exceptions swallowed silently','Surface errors as UI state'],[/new\s+Thread\s*\(/,'med','Raw threads','Use coroutines/dispatchers'],[/findViewById/,'low','View lookups by id','Compose removes view lookups'],[/\bListView\b/,'low','ListView','Use LazyColumn'],[/SharedPreferences.*(pin|password|token)/i,'high','Secrets in SharedPreferences','Use Android Keystore']]},
+ {id:'jent',name:'Java (legacy enterprise)',era:'J2EE / Struts era',exts:['.java','.jsp'],f:6,targets:['java','ktspring'],
+  sig:[[/javax\.(servlet|ejb)/,5,'javax.servlet / EJB'],[/org\.apache\.struts/,5,'Struts'],[/extends\s+HttpServlet/,4,'HttpServlet'],[/import\s+java\./,2,'java.* imports'],[/\b(Vector|Hashtable)\b/,2,'Legacy collections']],
+  smells:[[/org\.apache\.struts/,'high','Struts 1 is end of life','Move to Spring Boot controllers'],[/javax\./,'med','javax namespace','Jakarta EE namespace in Spring Boot 3'],[/\b(Vector|Hashtable)\b/,'low','Synchronised legacy collections','Use List/Map'],[/execute(Query|Update)?\s*\(\s*".*"\s*\+/,'high','SQL built by string concatenation','Parameterised queries']]},
+ {id:'ng',name:'AngularJS',era:'AngularJS 1.x',exts:['.js'],f:8,targets:['react','angular'],
+  sig:[[/angular\.module\s*\(/,5,'angular.module'],[/\$scope\b/,4,'$scope'],[/ng-(app|controller|model|repeat)/,4,'ng-* directives'],[/\.controller\s*\(/,3,'.controller()'],[/\$http\b/,2,'$http']],
+  smells:[[/angular\.module/,'high','AngularJS is end of life (since 2022)','Rebuild in a supported framework'],[/\.success\s*\(/,'high','$http .success() was removed in 1.6','Use promises with async/await'],[/\$rootScope/,'med','Global state on $rootScope','Scoped component or app state'],[/\$scope\.\$apply/,'med','Manual digest cycle','Framework state updates']]},
+ {id:'jq',name:'jQuery',era:'DOM scripting',exts:['.js'],f:5,targets:['react'],
+  sig:[[/\$\.ajax\s*\(/,4,'$.ajax'],[/\$\(\s*document\s*\)\.ready/,4,'document.ready'],[/\$\(\s*['"][#.]/,3,'$() selectors'],[/jQuery\(/,3,'jQuery()'],[/\.on\(\s*['"]click/,2,'click handlers']],
+  smells:[[/async\s*:\s*false/,'high','Synchronous request freezes the UI','Use async fetch'],[/\.html\s*\(/,'med','Raw HTML injection (XSS risk)','Render text through components'],[/\$\.ajax/,'med','$.ajax calls','Use typed fetch'],[/\.live\s*\(/,'high','.live() was removed','Use framework events']]},
+ {id:'cobol',name:'COBOL',era:'Mainframe batch',exts:['.cbl','.cob','.cpy'],f:16,targets:['java','ktspring','csharp'],
+  sig:[[/IDENTIFICATION\s+DIVISION/i,5,'IDENTIFICATION DIVISION'],[/PROCEDURE\s+DIVISION/i,4,'PROCEDURE DIVISION'],[/WORKING-STORAGE/i,3,'WORKING-STORAGE'],[/\bPIC\s+[SX9]/i,3,'PIC clauses'],[/\bMOVE\s+.+\s+TO\b/i,2,'MOVE … TO'],[/\bPERFORM\b/i,1,'PERFORM']],
+  smells:[[/\bGO\s+TO\b/i,'high','GO TO control flow','Structured methods and conditionals'],[/COMP-3/i,'med','Packed decimal fields','BigDecimal with matching scale'],[/\bREDEFINES\b/i,'med','REDEFINES memory overlays','Explicit typed models'],[/\bCOPY\s+\w+/i,'low','Copybook dependencies','Map copybooks to shared types'],[/\bACCEPT\b/i,'low','Console input','Method parameters or API input']]},
+ {id:'vbnet',name:'VB.NET',era:'.NET Framework / WebForms',exts:['.vb'],f:8,targets:['csharp'],
+  sig:[[/\bImports\s+System/,4,'Imports System'],[/\bEnd\s+Sub\b/,4,'End Sub'],[/Sub\s+Page_Load/,4,'Page_Load'],[/\bDim\s+\w+\s+As\b/,3,'Dim … As'],[/Handles\s+[\w.]+/,3,'Handles clause']],
+  smells:[[/System\.Web\.UI/,'high','WebForms is not in modern .NET','ASP.NET Core API + new front end'],[/(SELECT|INSERT|UPDATE|DELETE)[^"]*["']\s*&/i,'high','SQL injection: query built with &','Parameterised queries'],[/On\s+Error\s+(Resume|GoTo)/i,'high','On Error Resume Next hides failures','Structured try/catch with logging'],[/\bSession\(/,'med','Server session state','Stateless API, token-based']]},
+ {id:'vb6',name:'Visual Basic 6',era:'COM desktop',exts:['.bas','.frm','.cls'],f:10,targets:['csharp'],
+  sig:[[/Attribute\s+VB_Name/,5,'VB_Name attribute'],[/ADODB\./,4,'ADODB'],[/Private\s+Sub\s+\w+_Click\(\)/,3,'Click handlers'],[/\bSet\s+\w+\s*=\s*New\b/,2,'Set … = New']],
+  smells:[[/ADODB\./,'high','ADO/COM data access','ADO.NET or EF Core'],[/On\s+Error\s+(Resume|GoTo)/i,'high','On Error error handling','Structured exceptions']]},
+ {id:'plsql',name:'PL/SQL',era:'Oracle stored logic',exts:['.sql','.pks','.pkb'],f:12,targets:['java','pgsql'],
+  sig:[[/CREATE\s+(OR\s+REPLACE\s+)?(PROCEDURE|PACKAGE|FUNCTION)/i,5,'CREATE PROCEDURE/PACKAGE'],[/%(ROW)?TYPE/i,4,'%TYPE anchors'],[/DBMS_OUTPUT/i,3,'DBMS_OUTPUT'],[/EXECUTE\s+IMMEDIATE/i,3,'EXECUTE IMMEDIATE']],
+  smells:[[/EXECUTE\s+IMMEDIATE.*\|\|/i,'high','Dynamic SQL by concatenation','Bind variables'],[/WHEN\s+OTHERS\s+THEN\s+NULL/i,'high','Errors swallowed','Log and re-raise'],[/\bCURSOR\b/i,'med','Row-by-row cursors','Set-based queries']]}
+];
+const GEN=[[/(password|pwd|secret|api_?key)\s*[:=]\s*(["'][^"']{4,}["']|[^\s"';()]{4,}[;"])/i,'high','Hard-coded credential','Move to a secrets vault'],[/http:\/\/(?!localhost|127\.)/,'med','Unencrypted HTTP endpoint','HTTPS only'],[/\b(TODO|FIXME|HACK)\b/,'low','Unfinished work markers','Resolve before migration']];
+const REF={objc:{t:'swift',notes:{summary:'Delegate-based networking and manual memory management replaced with async/await, a view model and SwiftUI.',changes:['NSURLConnection delegate → URLSession async call','MRC retain/release removed (ARC)','UIAlertView → SwiftUI alert bound to view-model state','Endpoint moved to HTTPS','Balance typed as Decimal and formatted as ZAR'],risks:['Legacy responseData was never initialised, so accounts may never have loaded: confirm intended behaviour','Account JSON shape assumed (id, name, balance): check against the real API contract'],tests:['Loads and lists accounts from a stub service','Shows "Could not load accounts" on network failure','Non-200 response is treated as failure','Balances format correctly in ZAR']}},
+ andr:{t:'kotlin',notes:{summary:'AsyncTask and ListView replaced with a coroutine ViewModel, StateFlow and a Compose list.',changes:['AsyncTask → viewModelScope coroutine','HttpURLConnection → Retrofit suspend API','Silent printStackTrace → explicit Failed state','ListView + adapter → LazyColumn','Loading, loaded and failed states modelled explicitly'],risks:['Legacy code read the response line by line as rows: confirm the API returns a JSON list','Retrofit base URL must be https://'],tests:['Emits Loading then Loaded with rows','Emits Failed on IOException','Screen renders a row per transaction','Survives rotation without refetching']}},
+ ng:{t:'react',notes:{summary:'AngularJS controller and jQuery AJAX replaced with one typed React component and a fetch helper.',changes:['$scope state → React state hooks','$http.success → typed async fetch','Synchronous $.ajax → async request with a paying state','.html() string injection → text rendering (XSS fixed)','$rootScope global error → local error state'],risks:['Payments POST had no idempotency key: add one to prevent double payments','Payments URL was relative: confirm it lives on the same API host'],tests:['Lists beneficiaries on load','Shows an error when beneficiaries fail to load','Pay button disables while paying','Receipt reference renders as plain text']}},
+ cobol:{t:'java',notes:{summary:'INTCALC rewritten as a Spring service with BigDecimal arithmetic and an explicit tier.',changes:['GO TO paragraphs → one structured method','COMP-3 packed decimals → BigDecimal','ROUNDED → HALF_UP to 2 decimals','Magic numbers → named constants','PIC 9(3) days limit enforced as validation'],risks:['COBOL intermediate precision may differ from BigDecimal: run both side by side on a year of real cases','WS-TIER stayed blank for standard balances; mapped to STANDARD'],tests:['R100 000 exactly gets the standard rate','R100 000.01 gets the premium rate','Rounding matches mainframe output for 1 000 sampled accounts','Days above 999 are rejected']}},
+ vbnet:{t:'csharp',notes:{summary:'WebForms page replaced with an authorised ASP.NET Core API endpoint using parameterised SQL.',changes:['SQL concatenation → @accountNo parameter (injection fixed)','Hard-coded password → configuration / vault','On Error Resume Next → try/catch with logging','WebForms grid binding → JSON API for the new front end','Async database access'],risks:['No ownership check existed: any account number could be read. TODO added; must be built','Session("LastAccount") dropped: confirm nothing downstream reads it'],tests:['Returns statement lines newest first','Rejects unauthenticated calls','A customer cannot read someone else\'s account','Database failure returns a problem response and is logged']}}};
+
+const SAMPLES=[['objc','AccountsViewController.m'],['andr','TransactionsActivity.java'],['ng','payments.js'],['cob','INTCALC.cbl'],['vb','StatementPage.aspx.vb']];
+const REFKEY={objc:'objc',andr:'andr',ng:'ng',cob:'cobol',vb:'vbnet'};
+let uid=0;
+const files=SAMPLES.map(([k,n])=>({id:++uid,name:n,code:raw('s-'+k),orig:raw('s-'+k),refId:k,force:'',target:'',out:null,status:'new',view:'code',checks:{}}));
+let cur=files[0],sample=null,downloads=null,ctrl=null,live='checking';
+
+function detect(f){
+ const lines=f.code.split('\n'),ext=((f.name.match(/\.[^.]+$/)||[''])[0]).toLowerCase();
+ const sc=LANGS.map(L=>{let s=0,ev=[];for(const [re,w,lab] of L.sig){const i=lines.findIndex(l=>re.test(l));if(i>-1){s+=w;ev.push({line:i+1,text:lines[i].trim(),lab})}}return{L,s,t:s+(L.exts.includes(ext)?3:0),ev}}).sort((a,b)=>b.t-a.t);
+ const top=f.force?sc.find(x=>x.L.id===f.force):sc[0];
+ if(!f.force&&top.s<4)return{L:null,n:lines.length};
+ const others=sc.filter(x=>x!==top&&x.s>=4),second=others[0]?.t||0;
+ const conf=f.force?100:Math.min(99,Math.round(100*top.t/(top.t+second*.5+2)));
+ const seen=new Set(),smells=[];
+ for(const [re,sev,title,fix] of [...top.L.smells,...others.flatMap(x=>x.L.smells),...GEN]){if(seen.has(title))continue;const hit=[];lines.forEach((l,i)=>{if(re.test(l))hit.push(i+1)});if(hit.length){seen.add(title);smells.push({sev,title,fix,hit})}}
+ smells.sort((a,b)=>RANK[a.sev]-RANK[b.sev]);
+ const highs=smells.filter(s=>s.sev==='high').length;
+ const hours=Math.max(1,Math.round(lines.length/100*top.L.f*(1+.15*highs)));
+ return{L:top.L,conf,ev:top.ev,others:others.map(x=>x.L.name),smells,highs,hours,n:lines.length,risk:highs>=2?'High':highs===1?'Medium':'Low'};
+}
+const tgt=(f,d)=>T[f.target&&d.L&&d.L.targets.includes(f.target)?f.target:d.L.targets[0]];
+const tgtId=(f,d)=>f.target&&d.L.targets.includes(f.target)?f.target:d.L.targets[0];
+
+function renderFiles(){
+ $('#files').innerHTML=files.map(f=>`<button class="chip" data-id="${f.id}" aria-pressed="${f===cur}"><span class="st ${f.out?'done':''}"></span>${esc(f.name)}</button>`).join('')+`<button id="newf">+ New file</button>`;
+}
+function renderSrc(){
+ $('#fname').value=cur.name;$('#src').value=cur.code;
+ $('#force').innerHTML='<option value="">Auto-detect</option>'+LANGS.map(L=>`<option value="${L.id}" ${cur.force===L.id?'selected':''}>${esc(L.name)}</option>`).join('');
+}
+function renderAna(){
+ const d=detect(cur),a=$('#ana');
+ if(!d.L){a.innerHTML=`<h2>Analysis</h2><div class="empty">${cur.code.trim()?'Theseus couldn\'t recognise this code yet. Pick the source language above, or add more of the file.':'Paste legacy code, drop a file, or open one of the samples.'}</div>`;return}
+ const t=tgt(cur,d);
+ a.innerHTML=`<div class="ph"><h2>Analysis</h2><span class="small mute">${d.n} lines</span></div>
+ <div><div class="lang" style="font:700 28px 'Inter Tight',sans-serif">${esc(d.L.name)}</div><div class="small mute">${esc(d.L.era)}${d.others.length?' · also found '+esc(d.others.join(', ')):''}</div></div>
+ <div><div class="ph small"><span>Detection confidence</span><b>${d.conf}%</b></div><div class="meter"><i style="width:${d.conf}%"></i></div></div>
+ <ul class="ev">${d.ev.slice(0,4).map(e=>`<li><b>L${e.line}</b> ${esc(e.lab)}<br><code>${esc(e.text.slice(0,70))}</code></li>`).join('')}</ul>
+ <div class="figs"><div><b>${d.smells.length}</b><span>legacy patterns</span></div><div><b style="color:${d.risk==='High'?'var(--hi)':d.risk==='Medium'?'var(--md)':'inherit'}">${d.risk}</b><span>risk</span></div><div><b>~${d.hours}h</b><span>est. effort</span></div></div>
+ <div>${d.smells.map(s=>`<div class="smell"><span class="dot sev-${s.sev}"></span><b>${esc(s.title)}</b><p>Line ${s.hit.slice(0,4).join(', ')}${s.hit.length>4?'…':''} · ${esc(s.fix)}</p></div>`).join('')||'<p class="small mute">No legacy patterns found.</p>'}</div>
+ <label class="small mute" for="tsel">Migrate to</label>
+ <select id="tsel">${d.L.targets.map(id=>`<option value="${id}" ${id===tgtId(cur,d)?'selected':''}>${esc(T[id].name)}</option>`).join('')}</select>
+ <ul class="std">${t.std.map(s=>`<li>${esc(s)}</li>`).join('')}</ul>`;
+}
+function hasRef(f,d){const k=REFKEY[f.refId];return k&&f.code===f.orig&&REF[k].t===tgtId(f,d)}
+function renderOut(){
+ const o=$('#out'),d=detect(cur),f=cur;
+ if(!d.L){o.innerHTML='<h2>Migrated</h2><div class="empty">Migrated code appears here.</div>';return}
+ const t=tgt(f,d),ref=hasRef(f,d),canLive=!!sample;
+ const btns=`<div class="acts">${ref?`<button class="pri" id="go-ref">Migrate</button>`:''}${canLive?`<button class="${ref?'':'pri'}" id="go-live">${ref?'Run live with Claude':'Migrate with Claude'}</button>`:''}</div>${!ref&&!canLive?`<p class="msg">${live==='checking'?'Connecting to the migration engine…':'The live engine runs when this page is open on claude.ai. The five samples work offline.'}</p>`:''}`;
+ if(f.status==='migrating'){o.innerHTML=`<div class="ph"><h2>Migrating…</h2><button id="stop">Stop</button></div><div class="small mute">${esc(t.name)}</div><pre class="code" id="live">${esc(f.partial||'Reading the legacy code…')}</pre>`;return}
+ if(!f.out){o.innerHTML=`<div class="ph"><h2>Migrated</h2></div><div class="empty"><div><p style="margin:0 0 16px">Ready to migrate ${esc(d.L.name)} to <b>${esc(t.name)}</b>.</p>${btns}</div></div>`;return}
+ const n=f.out.notes||{};
+ const body=f.view==='code'?`<pre class="code">${esc(f.out.code)}</pre>`:`<div class="notes"><p style="margin:0">${esc(n.summary||'')}</p>
+  <h3>What changed</h3><ul>${(n.changes||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+  <h3>Risks to check</h3><ul>${(n.risks||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+  <h3>Tests to write</h3>${(n.tests||[]).map((x,i)=>`<label><input type="checkbox" data-c="${i}" ${f.checks[i]?'checked':''}>${esc(x)}</label>`).join('')}</div>`;
+ o.innerHTML=`<div class="ph"><h2>Migrated</h2><div class="seg"><button data-v="code" aria-pressed="${f.view==='code'}">Code</button><button data-v="notes" aria-pressed="${f.view==='notes'}">Notes</button></div></div>
+ <div class="small mute">${esc(f.out.tname)} · ${f.out.src==='ref'?'reference migration':'live migration by Claude'} · ${f.out.code.split('\n').length} lines</div>
+ ${f.err?`<p class="msg">${esc(f.err)}</p>`:''}${body}
+ <div class="acts"><button id="copy">Copy</button>${downloads?'<button id="dl">Download</button>':''}<button id="rev" class="${f.status==='reviewed'?'':'pri'}">${f.status==='reviewed'?'Reviewed ✓':'Mark reviewed'}</button>${canLive?'<button id="go-live">Re-run</button>':''}</div>`;
+}
+function ship(){
+ const s=$('#ship'),tot=files.reduce((a,f)=>a+f.code.split('\n').length,0)||1,done=files.filter(f=>f.out).reduce((a,f)=>a+f.code.split('\n').length,0),N=22,k=Math.round(N*done/tot);
+ let p='';for(let i=0;i<N;i++){p+=`<rect class="plank" x="${30+i*16.4}" y="56" width="15.2" height="52" fill="${i<k?'var(--new)':'var(--wood)'}"/>`}
+ s.innerHTML=`<defs><clipPath id="hc"><path d="M30 58 H392 L356 106 Q211 116 66 106 Z"/></clipPath></defs>
+ <line x1="211" y1="8" x2="211" y2="58" stroke="#fff" stroke-width="3"/><path d="M215 12 L282 52 H215 Z" fill="#fff" opacity=".92"/><path d="M207 18 L156 52 H207 Z" fill="#fff" opacity=".6"/>
+ <g clip-path="url(#hc)">${p}<rect x="30" y="56" width="362" height="7" fill="#000" opacity=".15"/></g>
+ <path d="M30 58 H392 L356 106 Q211 116 66 106 Z" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.5"/>
+ <path d="M0 118 q15 -6 30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="2"/>`;
+ $('#pct').textContent=Math.round(100*done/tot)+'%';
+ $('#pcount').textContent=`${files.filter(f=>f.out).length} of ${files.length} files migrated`;
+}
+function renderFleet(){
+ const rows=files.map(f=>({f,d:detect(f)})).sort((a,b)=>(b.d.highs||0)-(a.d.highs||0));
+ const hrs=rows.reduce((a,r)=>a+(r.d.hours||0),0),left=rows.filter(r=>!r.f.out).reduce((a,r)=>a+(r.d.hours||0),0);
+ $('#ftop').innerHTML=`<div><b>${files.length}</b><span>files in the yard</span></div><div><b>${new Set(rows.filter(r=>r.d.L).map(r=>r.d.L.name)).size}</b><span>legacy languages</span></div><div><b>${rows.reduce((a,r)=>a+(r.d.highs||0),0)}</b><span>high-risk patterns</span></div><div><b>~${left}h</b><span>left of ~${hrs}h</span></div>`;
+ $('#ftab').innerHTML=rows.map(({f,d})=>`<tr><td><b>${esc(f.name)}</b></td><td>${d.L?esc(d.L.name):'Unknown'}</td><td class="n">${d.L?d.conf+'%':''}</td><td>${d.L?esc(tgt(f,d).name):''}</td><td class="n">${d.highs??''}</td><td class="n">${d.hours?'~'+d.hours:''}</td><td><span class="pill ${f.out?'done':''}">${f.status==='reviewed'?'Reviewed':f.out?'Migrated':f.status==='migrating'?'Migrating':'Legacy'}</span></td></tr>`).join('');
+}
+function all(){renderFiles();renderAna();renderOut();ship();renderFleet()}
+
+function parse(text){
+ const i=text.indexOf('###NOTES###'),head=i>-1?text.slice(0,i):text;
+ const m=head.match(/```[^\n]*\n([\s\S]*?)(?:```|$)/),code=m?m[1]:'';
+ let notes=null;if(i>-1){const j=text.slice(i+11),a=j.indexOf('{'),b=j.lastIndexOf('}');try{notes=JSON.parse(j.slice(a,b+1))}catch(e){}}
+ return{code,notes};
+}
+async function runLive(){
+ const f=cur,d=detect(f);if(!sample||!d.L)return;
+ const t=tgt(f,d);f.status='migrating';f.partial='';f.err='';ctrl=new AbortController();renderOut();renderFleet();
+ const prompt=`You are Theseus, a legacy-code migration engine for a retail bank's mobile and digital channels.
+Migrate the ${d.L.name} code below to ${t.name}.
+Standards to apply: ${t.std.join('; ')}.
+Rules:
+- Preserve business behaviour exactly, including rounding, edge cases and user-facing messages. If the legacy code has a bug, keep the behaviour safe and flag it in risks.
+- Do not invent internal APIs or libraries. Where a dependency is unknown, define a small interface or protocol and leave a TODO.
+- Banking security: HTTPS only, parameterised queries, no secrets in code, secure storage for tokens and PINs, no HTML injection, authorisation checks noted.
+- Idiomatic, production-quality, readable code; brief comments only where intent isn't obvious.
+Legacy patterns already detected: ${d.smells.map(s=>s.title).join('; ')||'none'}.
+Output format, exactly:
+1. The complete migrated code in ONE fenced code block.
+2. A line containing only ###NOTES###
+3. One JSON object: {"summary": string, "changes": string[], "risks": string[], "tests": string[]} with at most 6 short items per list.
+
+File name: ${f.name}
+\`\`\`
+${f.code}
+\`\`\``;
+ try{
+  const r=await sample(prompt,{modelTier:'complex',signal:ctrl.signal,cache:false,onText:({text})=>{f.partial=parse(text).code||'Thinking…';const el=document.getElementById('live');if(el&&f===cur){el.textContent=f.partial;el.scrollTop=el.scrollHeight}}});
+  const p=parse(r.text);
+  if(!p.code.trim())throw{message:'The engine returned no code. Try again.'};
+  f.out={code:p.code,notes:p.notes||{summary:'Notes could not be read from this run.'},tname:t.name,src:'live'};f.status='migrated';f.view='code';f.checks={};
+ }catch(e){
+  f.status=f.out?'migrated':'new';
+  if(e&&e.code==='not_granted'){sample=null;live='off';setEngine()}
+  f.err=e&&e.name==='AbortError'?'Stopped.':e&&e.code==='rate_limited'?'The engine is busy. Wait a minute and try again.':(e&&e.message)||'Migration failed.';
+  if(!f.out){f.partial='';}
+ }
+ ctrl=null;all();if(!cur.out&&f.err&&f===cur){$('#out').insertAdjacentHTML('beforeend',`<p class="msg">${esc(f.err)}</p>`)}
+}
+function runRef(){
+ const k=REFKEY[cur.refId],r=REF[k];cur.out={code:raw('r-'+cur.refId),notes:r.notes,tname:T[r.t].name,src:'ref'};cur.status='migrated';cur.view='code';cur.checks={};cur.err='';all();
+}
+function setEngine(){
+ $('#edot').className='dot'+(sample?' on':'');
+ $('#etext').textContent=sample?'Live engine: Claude':live==='checking'?'Checking migration engine…':'Offline: sample migrations only';
+}
+
+let tm;
+$('#files').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='newf'){const f={id:++uid,name:'untitled.txt',code:'',orig:null,refId:null,force:'',target:'',out:null,status:'new',view:'code',checks:{}};files.push(f);cur=f}else cur=files.find(f=>f.id==b.dataset.id);renderSrc();all()});
+$('#src').addEventListener('input',e=>{cur.code=e.target.value;clearTimeout(tm);tm=setTimeout(()=>{renderAna();renderOut();ship();renderFleet()},300)});
+$('#fname').addEventListener('input',e=>{cur.name=e.target.value||'untitled';clearTimeout(tm);tm=setTimeout(all,300)});
+$('#force').addEventListener('change',e=>{cur.force=e.target.value;cur.target='';all()});
+$('#ana').addEventListener('change',e=>{if(e.target.id==='tsel'){cur.target=e.target.value;all()}});
+$('#out').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.id==='go-ref')runRef();else if(b.id==='go-live')runLive();else if(b.id==='stop')ctrl&&ctrl.abort();
+ else if(b.dataset.v){cur.view=b.dataset.v;renderOut()}
+ else if(b.id==='rev'){cur.status=cur.status==='reviewed'?'migrated':'reviewed';renderOut();renderFleet()}
+ else if(b.id==='copy'){try{await navigator.clipboard.writeText(cur.out.code);b.textContent='Copied'}catch(x){b.textContent='Copy failed'}setTimeout(()=>b.textContent='Copy',1500)}
+ else if(b.id==='dl'){const d=detect(cur),base=cur.name.replace(/\..*$/,'')||'migrated';try{await downloads.save({filename:`${base}.${tgt(cur,d).ext}`,data:cur.out.code})}catch(x){b.textContent='Not saved';setTimeout(()=>b.textContent='Download',1500)}}});
+$('#out').addEventListener('change',e=>{if(e.target.dataset.c!=null)cur.checks[e.target.dataset.c]=e.target.checked});
+function addFiles(list){let last;[...list].slice(0,20).forEach(file=>{if(file.size>300000)return;const rd=new FileReader();rd.onload=()=>{const f={id:++uid,name:file.name,code:String(rd.result),orig:null,refId:null,force:'',target:'',out:null,status:'new',view:'code',checks:{}};files.push(f);cur=f;renderSrc();all()};rd.readAsText(file)})}
+$('#up').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
+const dz=$('#drop');['dragover','dragenter'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('over')}));
+['dragleave','drop'].forEach(t=>dz.addEventListener(t,()=>dz.classList.remove('over')));
+dz.addEventListener('drop',e=>{e.preventDefault();addFiles(e.dataTransfer.files)});
+const tabs=[['t-ws','ws'],['t-fl','fl']];
+tabs.forEach(([b,s])=>$('#'+b).addEventListener('click',()=>{tabs.forEach(([b2,s2])=>{$('#'+b2).setAttribute('aria-selected',b2===b);$('#'+s2).hidden=s2!==s});if(s==='fl')renderFleet()}));
+
+runRef.call(null);
+renderSrc();all();setEngine();
+if(typeof claude!=='undefined'&&claude.use){
+ claude.use('sample').then(s=>{sample=s;live=s?'on':'off';setEngine();renderOut()});
+ claude.use('downloads').then(d=>{downloads=d;renderOut()});
+}else{live='off';setEngine();renderOut()}
+}
+</script>
+</body>
+</html>
