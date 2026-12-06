@@ -7,6 +7,7 @@ import { Projects, ProjectPage } from "./pages/Projects";
 import { SnapshotPage } from "./pages/Snapshot";
 import { JobPage } from "./pages/Job";
 import { AuditPage } from "./pages/Audit";
+import { Failed, words } from "./ui";
 
 export interface User {
   id: string;
@@ -15,46 +16,62 @@ export interface User {
 }
 
 function useHash() {
-  const [hash, setHash] = useState(location.hash.slice(1) || "dashboard");
+  const [hash, setHash] = useState(location.hash.slice(1) || "overview");
   useEffect(() => {
-    const on = () => setHash(location.hash.slice(1) || "dashboard");
+    const on = () => {
+      setHash(location.hash.slice(1) || "overview");
+      window.scrollTo(0, 0);
+    };
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);
   return hash;
 }
 
-function Login({ onIn }: { onIn: (u: User) => void }) {
+function SignIn({ onIn }: { onIn: (u: User) => void }) {
   const [users, setUsers] = useState<(User & { email: string })[]>([]);
   const [err, setErr] = useState("");
   useEffect(() => {
     api("/auth/config").then(
       (c) => setUsers(c.users),
-      (e) => setErr(String(e.message)),
+      (e) =>
+        setErr(
+          `Can't reach the Theseus server: ${e.message}. Check that it is running, then reload.`,
+        ),
     );
   }, []);
   return (
-    <div className="login">
-      <div className="card">
-        <h1>Theseus</h1>
-        <p className="mute" style={{ margin: 0 }}>
-          Development sign-in. Production uses the bank's identity provider (OIDC). Users below are
-          fictional.
+    <div className="signin">
+      <div className="signin-in">
+        <div className="head">
+          <h1>Theseus</h1>
+          <p className="mute">Rebuild legacy code plank by plank, while the app keeps sailing.</p>
+        </div>
+        {err && <Failed message={err} />}
+        <div className="group flush" aria-label="Choose who to sign in as">
+          {users.map((u) => (
+            <button
+              key={u.id}
+              className="person"
+              onClick={async () => {
+                try {
+                  const r = await post("/auth/dev-login", { userId: u.id });
+                  setToken(r.token);
+                  onIn(r.user);
+                } catch (e) {
+                  setErr((e as Error).message);
+                }
+              }}
+            >
+              <span>{u.name}</span>
+              <span className="mute small">{u.roles.map(words).join(", ")}</span>
+            </button>
+          ))}
+        </div>
+        <p className="small mute">
+          Development sign-in with fictional people. In production you sign in with the bank&rsquo;s
+          identity provider.
         </p>
-        {err && <div className="banner err">{err}</div>}
-        {users.map((u) => (
-          <button
-            key={u.id}
-            onClick={async () => {
-              const r = await post("/auth/dev-login", { userId: u.id });
-              setToken(r.token);
-              onIn(r.user);
-            }}
-          >
-            <span>{u.name}</span>
-            <span className="chip">{u.roles.join(", ")}</span>
-          </button>
-        ))}
       </div>
     </div>
   );
@@ -75,18 +92,17 @@ function App() {
     if (user) api("/system").then(setSystem, () => undefined);
   }, [user]);
   if (!checked) return null;
-  if (!user) return <Login onIn={setUser} />;
+  if (!user) return <SignIn onIn={setUser} />;
 
   const [route, id] = hash.split("/");
-  const nav = (r: string, label: string) => (
-    <a
-      href={`#${r}`}
-      className={
-        route === r || (r === "projects" && ["project", "snapshot", "job"].includes(route ?? ""))
-          ? "on"
-          : ""
-      }
-    >
+  const section =
+    route === "audit"
+      ? "audit"
+      : route === "overview" || route === "dashboard"
+        ? "overview"
+        : "projects";
+  const link = (r: string, label: string) => (
+    <a href={`#${r}`} aria-current={section === r ? "page" : undefined}>
       {label}
     </a>
   );
@@ -98,41 +114,48 @@ function App() {
   if (route === "audit") page = <AuditPage />;
 
   return (
-    <div className="shell">
-      <nav className="side">
-        <div className="brand">Theseus</div>
-        <div className="tag">Understand. Modernise. Transform. Verify.</div>
-        {nav("dashboard", "Dashboard")}
-        {nav("projects", "Projects")}
-        {nav("audit", "Audit")}
-        <div className="who">
-          <span>Signed in as</span>
-          <b>{user.name}</b>
-          <span>{user.roles.join(", ")}</span>
-          <br />
-          <button
-            onClick={() => {
-              setToken(null);
-              setUser(null);
-            }}
-          >
-            Sign out
-          </button>
+    <>
+      <header className="bar">
+        <div className="bar-in">
+          <a href="#overview" className="wordmark">
+            Theseus
+          </a>
+          <nav className="nav" aria-label="Main">
+            {link("overview", "Overview")}
+            {link("projects", "Projects")}
+            {link("audit", "Audit")}
+          </nav>
+          <div className="who">
+            <span>
+              {user.name} <span className="mute role">{user.roles.map(words).join(", ")}</span>
+            </span>
+            <button
+              className="quiet"
+              onClick={() => {
+                setToken(null);
+                setUser(null);
+              }}
+            >
+              Sign out
+            </button>
+          </div>
         </div>
-      </nav>
-      <main>
+      </header>
+      <main className="page">
         {system && !system.runner.isolated && (
-          <div className="banner">
-            Runner <b>{system.runner.id}</b> is not isolated.{" "}
+          <div className="notice">
+            Verification is running outside a sandbox on this machine.{" "}
             {system.unisolatedExecutionAllowed
-              ? "Repository tests are being executed without isolation (development fixtures only)."
-              : "Repository tests will be BLOCKED until an isolated runner is configured."}{" "}
-            Model provider: <b>{system.model}</b>.
+              ? "Repository tests run here only because development mode allows it. Use it with the sample bank, not real code."
+              : "Repository tests stay blocked until an isolated runner is set up."}{" "}
+            {system.model === "none"
+              ? "No AI model is connected, so only fixed recipes run."
+              : `AI model: ${system.model}.`}
           </div>
         )}
         {page}
       </main>
-    </div>
+    </>
   );
 }
 

@@ -658,6 +658,9 @@ export async function buildApp(ctx: Ctx) {
       snapshots: await one("SELECT count(*)::int AS n FROM repository_snapshots WHERE org_id=$1"),
       technologies: new Set(techs.flatMap((t) => t.summary.technologies.map((x) => x.id))).size,
       candidates: techs.reduce((n, t) => n + t.summary.candidates.length, 0),
+      filesDelivered: await one(
+        "SELECT count(*)::int AS n FROM transformation_changes c JOIN transformation_jobs j ON j.id=c.job_id WHERE j.org_id=$1 AND j.status='DELIVERED'",
+      ),
       transformationsCompleted: await one(
         "SELECT count(DISTINCT c.job_id)::int AS n FROM transformation_changes c JOIN transformation_jobs j ON j.id=c.job_id WHERE j.org_id=$1",
       ),

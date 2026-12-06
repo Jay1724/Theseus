@@ -2,78 +2,83 @@ import { useState } from "react";
 import { api, post } from "../api";
 import { useApi, when } from "../hooks";
 import type { User } from "../main";
+import { Chevron, Failed, Head, Loading, Tag } from "../ui";
+
+const canEngineer = (u: User) => u.roles.some((r) => r === "engineer" || r === "admin");
 
 export function Projects({ user }: { user: User }) {
   const { data, error, reload } = useApi<any[]>("/projects");
   const [name, setName] = useState("");
   const [err, setErr] = useState("");
-  const canCreate = user.roles.some((r) => r === "engineer" || r === "admin");
+  const [busy, setBusy] = useState(false);
   return (
     <>
-      <h1>Projects</h1>
-      {canCreate && (
+      <Head title="Projects" />
+      {canEngineer(user) && (
         <form
-          className="panel"
+          className="group"
           onSubmit={async (e) => {
             e.preventDefault();
+            setBusy(true);
+            setErr("");
             try {
               const r = await post("/projects", { name });
               location.hash = `project/${r.id}`;
             } catch (x) {
               setErr((x as Error).message);
+              setBusy(false);
             }
-            setName("");
-            void reload();
           }}
         >
-          <h2>New project</h2>
+          <label htmlFor="pname">
+            <h2>New project</h2>
+          </label>
           <div className="row">
             <input
-              aria-label="Project name"
-              placeholder="e.g. Payments web estate"
+              id="pname"
+              placeholder="Payments web estate"
               value={name}
               onChange={(e) => setName(e.target.value)}
               style={{ flex: 1 }}
+              aria-invalid={!!err}
             />
-            <button className="pri" disabled={name.trim().length < 2}>
-              Create
+            <button className="pri" disabled={name.trim().length < 2} aria-busy={busy}>
+              Create project
             </button>
           </div>
-          {err && <div className="banner err">{err}</div>}
+          {err && <Failed message={err} />}
         </form>
       )}
-      {error && <div className="banner err">{error}</div>}
-      <div className="panel scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Project</th>
-              <th className="n">Snapshots</th>
-              <th className="n">Jobs</th>
-              <th>Created</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data?.map((p) => (
-              <tr key={p.id}>
-                <td>
-                  <a href={`#project/${p.id}`}>{p.name}</a>
-                </td>
-                <td className="n">{p.snapshots}</td>
-                <td className="n">{p.jobs}</td>
-                <td>{when(p.created_at)}</td>
-              </tr>
-            ))}
-            {data && !data.length && (
-              <tr>
-                <td colSpan={4} className="mute">
-                  No projects yet.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      {error ? (
+        <Failed message={`Projects didn't load: ${error}`} retry={reload} />
+      ) : !data ? (
+        <Loading label="Loading projects" />
+      ) : !data.length ? (
+        <div className="group">
+          <h2>No projects yet</h2>
+          <p className="mute">
+            {canEngineer(user)
+              ? "Create one above, then upload a repository to analyse."
+              : "An engineer creates projects. They will show up here."}
+          </p>
+        </div>
+      ) : (
+        <nav className="group flush" aria-label="Projects">
+          {data.map((p) => (
+            <a key={p.id} href={`#project/${p.id}`} className="rowlink">
+              <span style={{ flex: 1 }}>
+                <b>{p.name}</b>
+                <span className="meta">
+                  <span>{p.snapshots} snapshots</span>
+                  <span>{p.jobs} jobs</span>
+                  <span>Created {when(p.created_at)}</span>
+                </span>
+              </span>
+              <Chevron />
+            </a>
+          ))}
+        </nav>
+      )}
     </>
   );
 }
@@ -91,7 +96,6 @@ export function ProjectPage({ id, user }: { id: string; user: User }) {
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const canUpload = user.roles.some((r) => r === "engineer" || r === "admin");
   const upload = async (f: File | undefined) => {
     if (!f) return;
     setBusy(true);
@@ -102,22 +106,17 @@ export function ProjectPage({ id, user }: { id: string; user: User }) {
       await api(`/projects/${id}/repository-snapshots`, { method: "POST", body: fd });
       await reload();
     } catch (e) {
-      setErr((e as Error).message);
+      setErr(`${(e as Error).message}. Upload a .zip of the repository and try again.`);
     } finally {
       setBusy(false);
     }
   };
-  if (error) return <div className="banner err">{error}</div>;
-  if (!p) return null;
+  if (error) return <Failed message={`This project didn't load: ${error}`} retry={reload} />;
+  if (!p) return <Loading label="Loading project" />;
   return (
     <>
-      <div>
-        <a href="#projects" className="small mute">
-          Projects
-        </a>
-        <h1>{p.name}</h1>
-      </div>
-      {canUpload && (
+      <Head crumb={<a href="#projects">Projects</a>} title={p.name} />
+      {canEngineer(user) && (
         <div
           className={`drop ${over ? "over" : ""}`}
           onDragOver={(e) => {
@@ -132,11 +131,11 @@ export function ProjectPage({ id, user }: { id: string; user: User }) {
           }}
         >
           {busy ? (
-            "Creating snapshot…"
+            <span role="status">Taking a snapshot…</span>
           ) : (
             <>
-              Drop a repository <b>.zip</b> here, or{" "}
-              <label style={{ textDecoration: "underline", cursor: "pointer" }}>
+              Drop a repository .zip here, or{" "}
+              <label>
                 choose a file
                 <input
                   type="file"
@@ -145,88 +144,69 @@ export function ProjectPage({ id, user }: { id: string; user: User }) {
                   onChange={(e) => void upload(e.target.files?.[0])}
                 />
               </label>
-              . Generated, vendored and binary files are excluded; the rest becomes an immutable
-              snapshot.
+              <p className="small" style={{ marginTop: "var(--s2)" }}>
+                Generated, vendored and binary files are left out. Everything else becomes a
+                snapshot that can&rsquo;t be changed.
+              </p>
             </>
           )}
         </div>
       )}
-      {err && <div className="banner err">{err}</div>}
-      <div className="panel scroll">
-        <h2>Snapshots</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Snapshot</th>
-              <th>Source</th>
-              <th className="n">Files</th>
-              <th className="n">Excluded</th>
-              <th>Analysis</th>
-              <th>Uploaded</th>
-            </tr>
-          </thead>
-          <tbody>
-            {p.snapshots.map((s: any) => (
-              <tr key={s.id}>
-                <td>
-                  <a href={`#snapshot/${s.id}`} className="mono">
-                    {s.content_id}
-                  </a>
-                </td>
-                <td>{s.source_name}</td>
-                <td className="n">{s.file_count}</td>
-                <td className="n">{s.excluded_count}</td>
-                <td>
-                  <span className={`chip ${s.discovery_status}`}>{s.discovery_status}</span>
-                </td>
-                <td>
-                  {when(s.created_at)} · {s.created_by_name}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="panel scroll">
-        <h2>Transformation jobs</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Job</th>
-              <th>Status</th>
-              <th>Pack</th>
-              <th>Profile</th>
-              <th className="n">Files</th>
-              <th>Planned by</th>
-            </tr>
-          </thead>
-          <tbody>
-            {p.jobs.map((j: any) => (
-              <tr key={j.id}>
-                <td>
-                  <a href={`#job/${j.id}`} className="mono">
-                    {j.id}
-                  </a>
-                </td>
-                <td>
-                  <span className={`chip ${j.status}`}>{j.status}</span>
-                </td>
-                <td>{j.pack_id}</td>
-                <td>{j.profile_id}</td>
-                <td className="n">{j.files}</td>
-                <td>{j.created_by_name}</td>
-              </tr>
-            ))}
-            {!p.jobs.length && (
-              <tr>
-                <td colSpan={6} className="mute">
-                  Open a snapshot and choose files to plan a transformation.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      {err && <Failed message={err} />}
+      <section className="group flush" aria-labelledby="snaps">
+        <div className="group-title" style={{ padding: "var(--s4) var(--s5) var(--s2)" }}>
+          <h2 id="snaps">Snapshots</h2>
+        </div>
+        {p.snapshots.length === 0 && (
+          <p className="mute" style={{ padding: "0 var(--s5) var(--s4)" }}>
+            No snapshots yet. Upload a repository to start.
+          </p>
+        )}
+        {p.snapshots.map((s: any) => (
+          <a key={s.id} href={`#snapshot/${s.id}`} className="rowlink">
+            <span style={{ flex: 1 }}>
+              <b>{s.source_name}</b>
+              <span className="meta">
+                <span className="mono">{s.content_id}</span>
+                <span>{s.file_count} files</span>
+                <span>{s.excluded_count} left out</span>
+                <span>
+                  {s.created_by_name}, {when(s.created_at)}
+                </span>
+              </span>
+            </span>
+            <Tag s={s.discovery_status}>
+              {s.discovery_status === "SUCCEEDED" ? "Analysed" : undefined}
+            </Tag>
+            <Chevron />
+          </a>
+        ))}
+      </section>
+      <section className="group flush" aria-labelledby="jobs">
+        <div className="group-title" style={{ padding: "var(--s4) var(--s5) var(--s2)" }}>
+          <h2 id="jobs">Transformations</h2>
+        </div>
+        {p.jobs.length === 0 && (
+          <p className="mute" style={{ padding: "0 var(--s5) var(--s4)" }}>
+            None yet. Open a snapshot and pick files to plan one.
+          </p>
+        )}
+        {p.jobs.map((j: any) => (
+          <a key={j.id} href={`#job/${j.id}`} className="rowlink">
+            <span style={{ flex: 1 }}>
+              <b>{j.files} files to TypeScript</b>
+              <span className="meta">
+                <span>Profile {j.profile_id}</span>
+                <span>
+                  Planned by {j.created_by_name}, {when(j.created_at)}
+                </span>
+              </span>
+            </span>
+            <Tag s={j.status} />
+            <Chevron />
+          </a>
+        ))}
+      </section>
     </>
   );
 }
