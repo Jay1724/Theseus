@@ -1,6 +1,6 @@
 name: pages
 
-# Publishes a read-only demo of the Theseus web app to GitHub Pages, plus the
+# Publishes (to the gh-pages branch) a read-only demo of the Theseus web app to GitHub Pages, plus the
 # original pitch prototype at /prototype/. The demo's data is recorded from a
 # real Theseus run on the fictional sample bank (scripts/export-demo.ts).
 on:
@@ -9,9 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
   group: pages
@@ -20,9 +18,6 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,19 +25,22 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - id: pages
-        uses: actions/configure-pages@v5
       - name: Build the web app in demo mode
         run: npm run build -w @theseus/web
         env:
           VITE_DEMO: "true"
-          VITE_BASE: ${{ steps.pages.outputs.base_path }}/
+          VITE_BASE: /${{ github.event.repository.name }}/
       - name: Record the demo data from a real run on the sample bank
         run: npx tsx scripts/export-demo.ts apps/web/dist/demo.json
       - name: Add the pitch prototype
         run: mkdir -p apps/web/dist/prototype && cp apps/pitch-prototype/index.html apps/web/dist/prototype/index.html
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: apps/web/dist
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      # Published to the gh-pages branch: in Settings > Pages choose
+      # "Deploy from a branch", branch gh-pages, folder / (root).
+      - name: Publish to the gh-pages branch
+        run: |
+          cd apps/web/dist
+          touch .nojekyll
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -q -m "Theseus read-only demo from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" gh-pages
