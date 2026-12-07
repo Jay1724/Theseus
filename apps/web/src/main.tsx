@@ -142,22 +142,16 @@ function App() {
         </div>
       </header>
       <main className="page">
-        {system && !system.runner.isolated && (
+        {system && (!system.runner.isolated || !system.requireApprovals) && (
           <div className="notice">
-            Verification is running outside a sandbox on this machine.{" "}
-            {system.unisolatedExecutionAllowed
-              ? "Repository tests run here only because development mode allows it. Use it with the sample bank, not real code."
-              : "Repository tests stay blocked until an isolated runner is set up."}{" "}
-            {system.model === "none"
-              ? "No AI model is connected, so only fixed recipes run."
-              : `AI model: ${system.model}.`}
-          </div>
-        )}
-        {system && !system.requireApprovals && (
-          <div className="notice">
-            Approvals are switched off. Plans start straight away, and a change can be delivered
-            once every required check passes. Set THESEUS_REQUIRE_APPROVALS=true to bring sign-off
-            back.
+            Development mode.{" "}
+            {!system.runner.isolated &&
+              (system.unisolatedExecutionAllowed
+                ? "Tests run outside a sandbox, so use the sample bank, not real code. "
+                : "Repository tests stay blocked until an isolated runner is set up. ")}
+            {!system.requireApprovals &&
+              "Approvals are off: a change can be delivered once every required check passes. "}
+            {system.model === "none" ? "No AI model is connected." : `AI model: ${system.model}.`}
           </div>
         )}
         {page}

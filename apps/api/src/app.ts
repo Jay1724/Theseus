@@ -689,6 +689,31 @@ export async function buildApp(ctx: Ctx) {
       verifiedModernisationRate: verified ? delivered / verified : null,
       verifiedJobs: verified,
       deliveredJobs: delivered,
+      requireApprovals: ctx.requireApprovals,
+      recentJobs: await ctx.db.query(
+        `SELECT j.id, j.status, j.project_id, p.name AS project_name, j.updated_at, j.created_at,
+                (SELECT count(*)::int FROM jsonb_array_elements(j.plan->'files') f WHERE f->>'status' = 'transformed') AS files,
+                (SELECT v.report->'checks' FROM verification_runs v WHERE v.job_id = j.id ORDER BY v.created_at DESC LIMIT 1) AS checks
+         FROM transformation_jobs j JOIN projects p ON p.id = j.project_id
+         WHERE j.org_id = $1 ORDER BY j.updated_at DESC LIMIT 5`,
+        [u.orgId],
+      ),
+      latestSnapshot:
+        (
+          await ctx.db.query(
+            `SELECT s.id, s.project_id, s.source_name, s.created_at, d.status AS discovery_status
+             FROM repository_snapshots s LEFT JOIN discovery_jobs d ON d.snapshot_id = s.id
+             WHERE s.org_id = $1 ORDER BY s.created_at DESC LIMIT 1`,
+            [u.orgId],
+          )
+        )[0] ?? null,
+      latestProject:
+        (
+          await ctx.db.query(
+            "SELECT id, name FROM projects WHERE org_id = $1 ORDER BY created_at DESC LIMIT 1",
+            [u.orgId],
+          )
+        )[0] ?? null,
     };
   });
 
