@@ -15,7 +15,7 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     // UI glue reads API JSON; typed DTOs are a follow-up (see docs/architecture/status.md).
-    files: ["apps/web/**"],
+    files: ["apps/web/**", "scripts/**"],
     rules: { "@typescript-eslint/no-explicit-any": "off" },
   },
   {

@@ -1,11 +1,11 @@
 name: pages
 
-# Publishes the Theseus pitch prototype (sample data only) to GitHub Pages.
-# The real platform needs a server and is not deployed here.
+# Publishes a read-only demo of the Theseus web app to GitHub Pages, plus the
+# original pitch prototype at /prototype/. The demo's data is recorded from a
+# real Theseus run on the fictional sample bank (scripts/export-demo.ts).
 on:
   push:
     branches: [main]
-    paths: ["apps/pitch-prototype/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -25,9 +25,24 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - id: pages
+        uses: actions/configure-pages@v5
+      - name: Build the web app in demo mode
+        run: npm run build -w @theseus/web
+        env:
+          VITE_DEMO: "true"
+          VITE_BASE: ${{ steps.pages.outputs.base_path }}/
+      - name: Record the demo data from a real run on the sample bank
+        run: npx tsx scripts/export-demo.ts apps/web/dist/demo.json
+      - name: Add the pitch prototype
+        run: mkdir -p apps/web/dist/prototype && cp apps/pitch-prototype/index.html apps/web/dist/prototype/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: apps/pitch-prototype
+          path: apps/web/dist
       - id: deployment
         uses: actions/deploy-pages@v4

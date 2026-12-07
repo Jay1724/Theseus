@@ -575,11 +575,11 @@ tbody tr:hover {
 .track .done::before {
   background: var(--action);
 }
-.track .now {
+.track .current {
   color: var(--ink);
   font-weight: 600;
 }
-.track .now::before {
+.track .current::before {
   background: color-mix(in srgb, var(--action) 45%, var(--fill));
 }
 .track .stop {

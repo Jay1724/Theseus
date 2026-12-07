@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
-import { api, post, setToken, token } from "./api";
+import { api, DEMO, post, setToken, token } from "./api";
 import { Dashboard } from "./pages/Dashboard";
 import { Projects, ProjectPage } from "./pages/Projects";
 import { SnapshotPage } from "./pages/Snapshot";
@@ -46,6 +46,11 @@ function SignIn({ onIn }: { onIn: (u: User) => void }) {
         <div className="head">
           <h1>Theseus</h1>
           <p className="mute">Rebuild legacy code plank by plank, while the app keeps sailing.</p>
+          {DEMO && (
+            <p className="small mute">
+              This is a read-only demo with fictional data. Choose anyone to look around.
+            </p>
+          )}
         </div>
         {err && <Failed message={err} />}
         <div className="group flush" aria-label="Choose who to sign in as">
@@ -142,7 +147,14 @@ function App() {
         </div>
       </header>
       <main className="page">
-        {system && (!system.runner.isolated || !system.requireApprovals) && (
+        {system?.demo && (
+          <div className="notice">
+            Read-only demo. Everything here was recorded from a real Theseus run on a fictional
+            sample bank. Buttons that would change data are switched off; run Theseus locally to
+            upload your own code.
+          </div>
+        )}
+        {system && !system.demo && (!system.runner.isolated || !system.requireApprovals) && (
           <div className="notice">
             Development mode.{" "}
             {!system.runner.isolated &&

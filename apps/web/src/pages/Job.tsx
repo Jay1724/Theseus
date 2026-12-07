@@ -61,7 +61,13 @@ export function JobPage({ id, user }: { id: string; user: User }) {
       <Head
         crumb={<a href={`#project/${j.project_id}`}>Project</a>}
         title={`${files} ${files === 1 ? "file" : "files"} to TypeScript`}
-        aside={<Tag s={j.status} />}
+        aside={
+          <Tag s={j.status}>
+            {system?.requireApprovals === false && j.status === "CHANGES_APPROVED"
+              ? "Checks passed"
+              : undefined}
+          </Tag>
+        }
         meta={[
           `Pack ${j.pack_id} ${j.pack_version}`,
           `Profile ${j.profile_id} ${j.profile_version}`,
@@ -79,7 +85,7 @@ export function JobPage({ id, user }: { id: string; user: User }) {
             : j.status === "DELIVERED" || i < (closed ? reached + 1 : idx)
               ? "done"
               : i === idx
-                ? "now"
+                ? "current"
                 : "";
           return (
             <div key={label} className={cls} aria-current={i === idx ? "step" : undefined}>
@@ -214,18 +220,29 @@ export function JobPage({ id, user }: { id: string; user: User }) {
             </p>
             <div className="row">
               <button
-                onClick={() => download(`/deliveries/${j.delivery.id}/patch`, `${j.id}.patch`)}
+                onClick={() =>
+                  download(`/deliveries/${j.delivery.id}/patch`, `${j.id}.patch`).catch((e) =>
+                    setErr((e as Error).message),
+                  )
+                }
               >
                 Download patch
               </button>
               <button
-                onClick={() => download(`/deliveries/${j.delivery.id}/bundle`, `${j.id}.bundle`)}
+                onClick={() =>
+                  download(`/deliveries/${j.delivery.id}/bundle`, `${j.id}.bundle`).catch((e) =>
+                    setErr((e as Error).message),
+                  )
+                }
               >
                 Download git bundle
               </button>
               <button
                 onClick={() =>
-                  download(`/deliveries/${j.delivery.id}/provenance`, `${j.id}-provenance.json`)
+                  download(
+                    `/deliveries/${j.delivery.id}/provenance`,
+                    `${j.id}-provenance.json`,
+                  ).catch((e) => setErr((e as Error).message))
                 }
               >
                 Download provenance

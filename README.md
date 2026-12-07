@@ -16,6 +16,10 @@ sailing. That is how a live banking app has to be modernised.
 > [docs/architecture/status.md](docs/architecture/status.md) for what is real,
 > what is a stand-in, and what comes next.
 
+**Live demo:** https://jay1724.github.io/Theseus/ (read-only, fictional data
+recorded from a real run; the original pitch prototype is at
+[/prototype/](https://jay1724.github.io/Theseus/prototype/)).
+
 ## Quick start
 
 Requires Node.js 22+ and git.
