@@ -153,6 +153,13 @@ function App() {
               : `AI model: ${system.model}.`}
           </div>
         )}
+        {system && !system.requireApprovals && (
+          <div className="notice">
+            Approvals are switched off. Plans start straight away, and a change can be delivered
+            once every required check passes. Set THESEUS_REQUIRE_APPROVALS=true to bring sign-off
+            back.
+          </div>
+        )}
         {page}
       </main>
     </>

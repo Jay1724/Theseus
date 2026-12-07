@@ -102,6 +102,7 @@ export async function buildApp(ctx: Ctx) {
       model: ctx.gateway.description,
       runner: { id: ctx.runner.id, isolated: ctx.runner.isolated },
       unisolatedExecutionAllowed: ctx.allowUnisolated,
+      requireApprovals: ctx.requireApprovals,
     };
   });
 
@@ -335,6 +336,12 @@ export async function buildApp(ctx: Ctx) {
         profile: `${profile!.id}@${profile!.version}`,
       },
     });
+    if (!ctx.requireApprovals)
+      await transition(ctx, id, "PLANNED", "PLAN_APPROVED", "system", {
+        approval: "plan",
+        decision: "skipped",
+        reason: "Approvals are switched off (THESEUS_REQUIRE_APPROVALS is not true)",
+      });
     reply.status(201);
     return { id };
   });
@@ -485,7 +492,11 @@ export async function buildApp(ctx: Ctx) {
   });
 
   app.post(`${P}/transformation-jobs/:id/delivery`, async (req, reply) => {
-    const u = need(req, "delivery:create");
+    const u = ctx.requireApprovals
+      ? need(req, "delivery:create")
+      : can(req.user ?? { id: "", orgId: "", name: "", roles: [] }, "plan:create")
+        ? need(req, "plan:create")
+        : need(req, "delivery:create");
     const { id } = req.params as { id: string };
     const j = await jobRow(u, id);
     if (j.status !== "CHANGES_APPROVED") fail(409, "Changes must be approved before delivery");

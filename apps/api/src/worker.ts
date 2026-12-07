@@ -288,6 +288,30 @@ export async function runTransformation(ctx: Ctx, jobId: string): Promise<void> 
       checks: Object.fromEntries(report.checks.map((c) => [c.dimension, c.status])),
       engine: ENGINE_VERSION,
     });
+    if (!ctx.requireApprovals) {
+      // No human review: the required verification gates decide on their own.
+      await transition(
+        ctx,
+        jobId,
+        "AWAITING_REVIEW",
+        report.gatesPassed ? "CHANGES_APPROVED" : "CHANGES_REJECTED",
+        "system",
+        report.gatesPassed
+          ? {
+              approval: "changes",
+              decision: "skipped",
+              reason: "Approvals are switched off; every required check passed",
+            }
+          : {
+              approval: "changes",
+              decision: "rejected",
+              reason: "Approvals are switched off and a required check failed",
+              failed: report.checks
+                .filter((c) => report.requiredGates.includes(c.dimension) && c.status !== "PASSED")
+                .map((c) => c.dimension),
+            },
+      );
+    }
   } catch (e) {
     await ctx.db.query("UPDATE transformation_jobs SET error=$2 WHERE id=$1", [
       jobId,

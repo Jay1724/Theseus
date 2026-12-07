@@ -34,6 +34,7 @@ const ctx = {
   runner: runnerFromEnv(env),
   idp: new DevIdentityProvider(db, env.THESEUS_SESSION_SECRET),
   allowUnisolated: env.THESEUS_ALLOW_UNISOLATED_EXECUTION === "true",
+  requireApprovals: env.THESEUS_REQUIRE_APPROVALS === "true",
   devAuth,
 };
 await recover(ctx);
@@ -43,5 +44,5 @@ const app = await buildApp(ctx);
 const port = Number(env.PORT ?? 4310);
 await app.listen({ port, host: env.HOST ?? "127.0.0.1" });
 console.info(
-  `Theseus API on http://127.0.0.1:${port}  model=${ctx.gateway.description}  runner=${ctx.runner.id}${ctx.runner.isolated ? "" : " (not isolated)"}`,
+  `Theseus API on http://127.0.0.1:${port}  model=${ctx.gateway.description}  runner=${ctx.runner.id}${ctx.runner.isolated ? "" : " (not isolated)"}  approvals=${ctx.requireApprovals ? "on" : "off"}`,
 );

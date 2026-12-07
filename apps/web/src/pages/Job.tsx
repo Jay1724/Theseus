@@ -23,6 +23,7 @@ export function JobPage({ id, user }: { id: string; user: User }) {
     error,
     reload,
   } = useApi<any>(`/transformation-jobs/${id}`, (d) => ACTIVE.includes(d.status));
+  const { data: system } = useApi<any>("/system");
   const [tab, setTab] = useState<Tab>("plan");
   const [comment, setComment] = useState("");
   const [err, setErr] = useState("");
@@ -31,6 +32,8 @@ export function JobPage({ id, user }: { id: string; user: User }) {
   if (!j) return <Loading label="Loading transformation" />;
 
   const isApprover = user.roles.some((r) => r === "approver" || r === "admin");
+  const approvalsOn = system?.requireApprovals !== false;
+  const canDeliver = isApprover || (!approvalsOn && user.roles.includes("engineer"));
   const isCreator = user.id === j.created_by;
   const act = async (path: string, body?: unknown) => {
     setErr("");
@@ -183,11 +186,11 @@ export function JobPage({ id, user }: { id: string; user: User }) {
             <p>The changes are ready. Someone else with the approver role reviews them.</p>
           ))}
         {j.status === "CHANGES_APPROVED" &&
-          (isApprover ? (
+          (canDeliver ? (
             <div className="row spread">
               <span>
-                Approved. Delivering creates a branch, a patch and a provenance record. Nothing is
-                merged.
+                {approvalsOn ? "Approved." : "Every required check passed."} Delivering creates a
+                branch, a patch and a provenance record. Nothing is merged.
               </span>
               <button
                 className="pri"
@@ -199,7 +202,7 @@ export function JobPage({ id, user }: { id: string; user: User }) {
               </button>
             </div>
           ) : (
-            <p>Approved. An approver delivers it next.</p>
+            <p>Ready to deliver. An approver delivers it next.</p>
           ))}
         {j.status === "DELIVERED" && j.delivery && (
           <>

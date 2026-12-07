@@ -20,5 +20,11 @@ Status: Accepted
 
 - **Separation of duties:** the person who created a plan cannot approve that
   plan or its changes. Enforced in the API, not only the UI.
+- **Approvals switch (Dec 2026):** `THESEUS_REQUIRE_APPROVALS` (default `false`
+  for now). When off, plans move to `PLAN_APPROVED` on creation and verified jobs
+  move to `CHANGES_APPROVED` or `CHANGES_REJECTED` based on the required gates
+  alone, each recorded in the audit trail as a system decision. Engineers may
+  deliver. Spec §3 and §18.2 require human approval before merge or release, so
+  this must be switched back on before any pilot on real code.
 - Organisation boundaries: every row carries `org_id`; every query filters by
   the caller's org.

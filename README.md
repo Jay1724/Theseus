@@ -35,6 +35,12 @@ For development with hot reload: `npm run dev` (API on :4310, web on :5173).
 
 ## Walkthrough (the 16 steps of spec §24)
 
+> **Approvals are switched off by default for now.** Plans start straight away,
+> changes that pass every required check are approved automatically, and the
+> engineer who planned them can deliver. Changes that fail a required check are
+> still rejected. Run with `THESEUS_REQUIRE_APPROVALS=true` to follow steps 11
+> and 15 below with a second person.
+
 1. **Sign in** as _Thandi Mokoena_ (engineer). Users are fictional and the
    development sign-in refuses to run in production.
 2. **Create a project**.
@@ -94,13 +100,14 @@ See [.env.example](.env.example). Defaults run everything locally with no model
 and no network: PGlite (PostgreSQL in WebAssembly) under `./data`, local blob
 store, development sign-in, deterministic recipes only.
 
-| Variable                                                                | Default         | Purpose                                               |
-| ----------------------------------------------------------------------- | --------------- | ----------------------------------------------------- |
-| `DATABASE_URL`                                                          | unset           | Use a real PostgreSQL instead of PGlite               |
-| `THESEUS_RUNNER`                                                        | `local-process` | `docker` for isolated verification                    |
-| `THESEUS_ALLOW_UNISOLATED_EXECUTION`                                    | `false`         | Allow tests without isolation (fixtures only)         |
-| `THESEUS_MODEL_PROVIDER`                                                | `none`          | `openai-compatible` (private endpoint) or `anthropic` |
-| `THESEUS_MODEL_ENDPOINT`, `THESEUS_MODEL_NAME`, `THESEUS_MODEL_API_KEY` | unset           | Model gateway settings                                |
+| Variable                                                                | Default         | Purpose                                                            |
+| ----------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------ |
+| `DATABASE_URL`                                                          | unset           | Use a real PostgreSQL instead of PGlite                            |
+| `THESEUS_RUNNER`                                                        | `local-process` | `docker` for isolated verification                                 |
+| `THESEUS_ALLOW_UNISOLATED_EXECUTION`                                    | `false`         | Allow tests without isolation (fixtures only)                      |
+| `THESEUS_REQUIRE_APPROVALS`                                             | `false`         | Require a second person to approve plans and changes (off for now) |
+| `THESEUS_MODEL_PROVIDER`                                                | `none`          | `openai-compatible` (private endpoint) or `anthropic`              |
+| `THESEUS_MODEL_ENDPOINT`, `THESEUS_MODEL_NAME`, `THESEUS_MODEL_API_KEY` | unset           | Model gateway settings                                             |
 
 ## Quality gates
 

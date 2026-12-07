@@ -66,6 +66,7 @@ beforeAll(async () => {
     runner: new LocalProcessRunner(),
     idp,
     allowUnisolated: true,
+    requireApprovals: true,
     devAuth: true,
   };
   app = await buildApp(ctx);

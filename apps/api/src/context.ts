@@ -11,5 +11,7 @@ export interface Ctx {
   runner: Runner;
   idp: IdentityProvider & Partial<Pick<DevIdentityProvider, "issue">>;
   allowUnisolated: boolean;
+  /** Human sign-off on plans and changes. When false, verification gates alone decide. */
+  requireApprovals: boolean;
   devAuth: boolean;
 }
