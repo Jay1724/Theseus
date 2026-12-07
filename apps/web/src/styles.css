@@ -1261,4 +1261,6 @@ button.chipbtn:hover {
   max-width: min(420px, 100%);
 }
 
-.seg button { flex: none; }
+.seg button {
+  flex: none;
+}
