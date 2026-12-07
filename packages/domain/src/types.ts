@@ -61,7 +61,12 @@ export interface DetectedTechnology {
 export type SymbolKind =
   "module" | "class" | "function" | "method" | "variable" | "import" | "export";
 
-export type FactStatus = "OBSERVED" | "UNRESOLVED" | "INFERRED";
+/**
+ * OBSERVED: read directly from source. NAME_MATCHED: linked by a name used in one
+ * file and declared once in another, without type resolution. UNRESOLVED: a
+ * reference the analyser could not follow. INFERRED: suggested by a model.
+ */
+export type FactStatus = "OBSERVED" | "NAME_MATCHED" | "UNRESOLVED" | "INFERRED";
 
 export interface CodeSymbol {
   id: string;

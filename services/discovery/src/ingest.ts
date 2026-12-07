@@ -46,6 +46,8 @@ const EXCLUDED_DIRS = [
 export interface IngestResult {
   files: Map<string, Buffer>;
   excluded: { path: string; reason: string }[];
+  /** The repository's top-level .git folder, paths relative to it. Kept out of the snapshot. */
+  git?: Map<string, Buffer>;
 }
 
 export function normaliseEntryPath(name: string): string {
@@ -93,6 +95,7 @@ export async function ingestZip(
     ),
   );
   const files = new Map<string, Buffer>();
+  const gitRaw = new Map<string, Buffer>();
   const excluded: IngestResult["excluded"] = [];
   let total = 0;
   let count = 0;
@@ -140,7 +143,18 @@ export async function ingestZip(
           ) {
             throw new UnsafeArchiveError(`Suspicious compression ratio: ${entry.fileName}`);
           }
-          const dir = path.split("/").find((seg) => EXCLUDED_DIRS.includes(seg));
+          const segs = path.split("/");
+          const gitAt = segs.indexOf(".git");
+          if (gitAt === 0 || gitAt === 1) {
+            // History is read from the object store; hooks are never kept, let alone run.
+            if (segs[gitAt + 1] === "hooks") return;
+            total += entry.uncompressedSize;
+            if (total > limits.maxTotalBytes)
+              throw new UnsafeArchiveError("Archive exceeds total size limit");
+            gitRaw.set(path, await readEntry(entry));
+            return;
+          }
+          const dir = segs.find((seg) => EXCLUDED_DIRS.includes(seg));
           if (dir) {
             excluded.push({ path, reason: `excluded directory ${dir}/` });
             return;
@@ -166,5 +180,12 @@ export async function ingestZip(
     zf.close();
   }
   const stripped = stripCommonRoot(files);
-  return { files: stripped, excluded };
+  const first = files.keys().next().value as string | undefined;
+  const root = first && !stripped.has(first) ? first.split("/")[0] + "/" : "";
+  let git: Map<string, Buffer> | undefined;
+  for (const [p, b] of gitRaw) {
+    const rel = p.startsWith(`${root}.git/`) ? p.slice(root.length + 5) : undefined;
+    if (rel) (git ??= new Map()).set(rel, b);
+  }
+  return { files: stripped, excluded, git };
 }

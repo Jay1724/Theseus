@@ -16,3 +16,4 @@ Proposed.
 | 0008 | Authentication and authorisation                     | Accepted |
 | 0009 | Audit and provenance                                 | Accepted |
 | 0010 | First transformation pack: JavaScript to TypeScript  | Accepted |
+| 0011 | Architecture map and Git history                     | Accepted |

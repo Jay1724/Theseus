@@ -8,3 +8,15 @@ paths:
       responses:
         "201": { description: Accepted }
         "422": { description: Rejected }
+  /v1/accounts:
+    get:
+      responses:
+        "200": { description: Accounts for the signed-in customer }
+  /v1/transactions:
+    get:
+      responses:
+        "200": { description: Recent transactions }
+  /v1/beneficiaries:
+    get:
+      responses:
+        "200": { description: Saved beneficiaries }

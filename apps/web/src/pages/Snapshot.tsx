@@ -3,6 +3,7 @@ import { post } from "../api";
 import { useApi, when } from "../hooks";
 import type { User } from "../main";
 import { Failed, Head, Loading, Segmented, Tag, words } from "../ui";
+import { ArchitectureView, HistoryView } from "./Architecture";
 
 const DOMAINS: [string, string][] = [
   ["web", "Web"],
@@ -14,7 +15,8 @@ const DOMAINS: [string, string][] = [
   ["integration", "Integration"],
   ["infrastructure", "Infrastructure"],
 ];
-type Tab = "overview" | "coverage" | "findings" | "dependencies" | "graph" | "plan";
+type Tab =
+  "overview" | "architecture" | "history" | "coverage" | "findings" | "dependencies" | "plan";
 
 export function SnapshotPage({ id, user }: { id: string; user: User }) {
   const {
@@ -25,7 +27,11 @@ export function SnapshotPage({ id, user }: { id: string; user: User }) {
     `/repository-snapshots/${id}`,
     (d) => d.discovery_status === "QUEUED" || d.discovery_status === "RUNNING",
   );
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>("architecture");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [historyComponent, setHistoryComponent] = useState("");
+  const ready = s?.discovery_status === "SUCCEEDED";
+  const arch = useApi<any>(ready ? `/repository-snapshots/${id}/architecture` : null);
   if (error) return <Failed message={`This snapshot didn't load: ${error}`} retry={reload} />;
   if (!s) return <Loading label="Loading snapshot" />;
   const r = s.report?.summary;
@@ -63,11 +69,12 @@ export function SnapshotPage({ id, user }: { id: string; user: User }) {
             value={tab}
             onChange={setTab}
             options={[
-              ["overview", "Overview"],
+              ["architecture", "Architecture"],
+              ["history", "History"],
+              ["overview", "Analysis"],
               ["coverage", "Coverage"],
               ["findings", `Findings ${s.findings.length}`],
               ["dependencies", "Dependencies"],
-              ["graph", "Graph"],
               ["plan", "Plan a change"],
             ]}
           />
@@ -75,7 +82,33 @@ export function SnapshotPage({ id, user }: { id: string; user: User }) {
           {tab === "coverage" && <Coverage r={r} excluded={s.excluded} />}
           {tab === "findings" && <Findings findings={s.findings} />}
           {tab === "dependencies" && <Deps deps={s.dependencies} />}
-          {tab === "graph" && <Graph id={id} />}
+          {(tab === "architecture" || tab === "history") &&
+            (arch.error ? (
+              <Failed
+                message={`The architecture map didn't load: ${arch.error}`}
+                retry={arch.reload}
+              />
+            ) : !arch.data ? (
+              <Loading label="Loading architecture map" />
+            ) : tab === "architecture" ? (
+              <ArchitectureView
+                id={id}
+                data={arch.data}
+                selected={selected}
+                onSelect={setSelected}
+                onHistory={(c) => {
+                  setHistoryComponent(c);
+                  setTab("history");
+                }}
+              />
+            ) : (
+              <HistoryView
+                id={id}
+                data={arch.data}
+                component={historyComponent}
+                setComponent={setHistoryComponent}
+              />
+            ))}
           {tab === "plan" && <Plan id={id} r={r} user={user} />}
         </>
       )}
@@ -297,69 +330,6 @@ function Deps({ deps }: { deps: any[] }) {
         </table>
       )}
     </section>
-  );
-}
-
-function Graph({ id }: { id: string }) {
-  const { data, error, reload } = useApi<any>(`/repository-snapshots/${id}/graph`);
-  if (error) return <Failed message={`The graph didn't load: ${error}`} retry={reload} />;
-  if (!data) return <Loading label="Loading graph" />;
-  const short = (s: string) => s.replace(/^.*?:/, "").replace(/#module$/, "");
-  const byPath: Record<string, any[]> = {};
-  for (const s of data.symbols) (byPath[s.path] ??= []).push(s);
-  return (
-    <div className="cols">
-      <section className="group flush">
-        <div className="group-title" style={{ padding: "var(--s4) var(--s5) var(--s2)" }}>
-          <h2>Module dependencies</h2>
-          <span className="small mute">Observed from source</span>
-        </div>
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>From</th>
-                <th>Relation</th>
-                <th>To</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.edges.map((e: any, i: number) => (
-                <tr key={i}>
-                  <td className="mono small">
-                    {e.path}:{e.line}
-                  </td>
-                  <td className="small">{e.kind === "IMPORTS" ? "Imports" : "Depends on"}</td>
-                  <td className="mono small">
-                    {short(e.to_id)} {e.status !== "OBSERVED" && <Tag s="PARTIAL">Unresolved</Tag>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <section className="group">
-        <h2>Symbols</h2>
-        {Object.entries(byPath).map(([p, syms]) => (
-          <details key={p}>
-            <summary className="mono small">
-              {p} ({syms.length})
-            </summary>
-            <ul className="small" style={{ margin: "var(--s2) 0" }}>
-              {syms.map((s, i) => (
-                <li key={i}>
-                  <span className="mono">{s.name}</span>{" "}
-                  <span className="mute">
-                    {s.kind}, line {s.start_line}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        ))}
-      </section>
-    </div>
   );
 }
 

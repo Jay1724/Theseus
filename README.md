@@ -76,6 +76,24 @@ For development with hot reload: `npm run dev` (API on :4310, web on :5173).
 
 The **Audit** screen verifies the hash chain over every event.
 
+## Architecture map and history
+
+Every snapshot also gets a map of what is where. Swift, Objective-C, Kotlin,
+Java, C#, Python, JavaScript and TypeScript are parsed. Files are grouped into
+components and systems, placed in platform lanes (iOS, Android, web, APIs,
+backend, data, infrastructure), and joined by the dependencies found in the
+code. Links that are only matched by name, such as an app calling an endpoint in
+an OpenAPI contract, are drawn dashed.
+
+Include the repository's hidden `.git` folder in the ZIP (`zip -r repo.zip .`
+from inside it) and Theseus also shows what changed when. Each commit is mapped
+to the components it touched, components show when they last changed and by
+whom, and the map can highlight everything changed after a chosen commit. History
+is read without running git, and author email addresses are not stored.
+
+Try it with `tests/fixtures/sample-bank-with-history.zip` (built by
+`npm run fixture:zip`): seven fictional commits over two years.
+
 ## Repository layout
 
 | Path                                            | What it is                                                                      |

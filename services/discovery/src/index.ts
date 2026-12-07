@@ -2,6 +2,8 @@ import type { CoverageStatus, DetectedTechnology, Finding, IrModule } from "@the
 import { findSecrets, redactSecrets } from "@theseus/domain";
 import { analyseFile, supports, TS_ADAPTER } from "./adapters/typescript";
 import { detectTechnologies, extractDependencies, languageOf, type Dependency } from "./detect";
+import { buildArchitecture, type Architecture } from "./architecture";
+import { analyseWithTreeSitter, TREE_SITTER_ADAPTER } from "./adapters/treesitter";
 
 export * from "./ingest";
 export * from "./storage";
@@ -148,5 +150,60 @@ export function analyseSnapshot(snapshotId: string, files: Map<string, string>):
     candidates,
     stages,
     complete: stages.every((s) => s.status === "PASSED" || s.id === "business-rules"),
+  };
+}
+
+export * from "./architecture";
+export * from "./history";
+export { treeSitterLanguage } from "./adapters/treesitter";
+export { analyseWithTreeSitter, TREE_SITTER_ADAPTER };
+
+export interface FullAnalysis extends AnalysisResult {
+  architecture: Architecture;
+}
+
+/**
+ * The whole discovery pipeline: the TypeScript compiler for JS/TS, Tree-sitter
+ * for Swift, Objective-C, Kotlin, Java, C# and Python, then the architecture map.
+ */
+export async function analyseSnapshotFull(
+  snapshotId: string,
+  files: Map<string, string>,
+): Promise<FullAnalysis> {
+  const base = analyseSnapshot(snapshotId, files);
+  const ts = await analyseWithTreeSitter(snapshotId, files);
+  const parsedBy = new Map(ts.ir.map((m) => [m.path, m]));
+  const failed = new Map(ts.failed.map((f) => [f.path, f.error]));
+  for (const c of base.coverage) {
+    const m = parsedBy.get(c.path);
+    if (m) {
+      c.status = "parsed";
+      c.adapter = `${TREE_SITTER_ADAPTER.id}@${TREE_SITTER_ADAPTER.version}`;
+      c.note = m.diagnostics[0]?.message;
+    } else if (failed.has(c.path)) {
+      c.status = "parse_failed";
+      c.adapter = TREE_SITTER_ADAPTER.id;
+      c.note = failed.get(c.path);
+    }
+  }
+  const ir = [...base.ir, ...ts.ir];
+  const parsing = base.stages.find((s) => s.id === "parsing")!;
+  const parseable = base.coverage.filter((c) => c.adapter).length;
+  const parseFailed = base.coverage.filter((c) => c.status === "parse_failed").length;
+  parsing.status = parseFailed === 0 ? "PASSED" : parseFailed < parseable ? "PARTIAL" : "FAILED";
+  parsing.summary = `${parseable - parseFailed} of ${parseable} supported files parsed (TypeScript compiler, Tree-sitter); ${base.coverage.filter((c) => c.status === "detected_not_parsed").length} files detected without a parser`;
+  const graph = base.stages.find((s) => s.id === "graph")!;
+  graph.summary = `${ir.reduce((a, m) => a + m.symbols.length, 0)} symbols, ${ir.reduce((a, m) => a + m.relations.length, 0)} relations`;
+  const architecture = buildArchitecture(files, ir);
+  base.stages.splice(base.stages.indexOf(graph) + 1, 0, {
+    id: "architecture",
+    status: "PASSED",
+    summary: `${architecture.components.length} components in ${architecture.lanes.length} platform lanes, ${architecture.edges.length} dependencies`,
+  });
+  return {
+    ...base,
+    ir,
+    architecture,
+    complete: base.stages.every((s) => s.status === "PASSED" || s.id === "business-rules"),
   };
 }

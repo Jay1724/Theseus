@@ -25,7 +25,7 @@ const EXT_RULES: ExtRule[] = [
     id: "objective-c",
     name: "Objective-C",
     domain: "ios",
-    exts: [".m", ".mm"],
+    exts: [".m", ".mm", ".h"],
     legacy: "Superseded by Swift for new iOS code",
   },
   { id: "kotlin", name: "Kotlin", domain: "android", exts: [".kt", ".kts"] },

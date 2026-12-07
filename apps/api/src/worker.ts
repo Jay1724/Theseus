@@ -1,7 +1,15 @@
 import { builtinModules } from "node:module";
 import { ENGINE_VERSION, assertTransition, newId } from "@theseus/domain";
 import type { JobState, SnapshotManifest } from "@theseus/domain";
-import { analyseSnapshot, loadSnapshotFiles, TS_ADAPTER } from "@theseus/discovery";
+import {
+  analyseSnapshotFull,
+  componentForPath,
+  loadSnapshotFiles,
+  readGitHistory,
+  systemForPath,
+  TREE_SITTER_ADAPTER,
+  TS_ADAPTER,
+} from "@theseus/discovery";
 import { executePlan, type TransformationPlan } from "@theseus/transformation";
 import { verify } from "@theseus/verification";
 import { getProfile } from "@theseus/standards";
@@ -31,6 +39,34 @@ async function insertMany(ctx: Ctx, table: string, cols: string[], rows: unknown
   }
 }
 
+interface LoadedHistory {
+  status: "READ" | "ABSENT" | "FAILED";
+  commits: Awaited<ReturnType<typeof readGitHistory>>["commits"];
+  head?: string;
+  branch?: string;
+  truncated: boolean;
+  error?: string;
+}
+
+async function loadHistory(ctx: Ctx, snapshotId: string): Promise<LoadedHistory> {
+  const [row] = await ctx.db.query<{ git_manifest_hash: string | null }>(
+    "SELECT git_manifest_hash FROM repository_snapshots WHERE id=$1",
+    [snapshotId],
+  );
+  if (!row?.git_manifest_hash) return { status: "ABSENT", commits: [], truncated: false };
+  try {
+    const manifest = JSON.parse(
+      (await ctx.store.get(row.git_manifest_hash)).toString("utf8"),
+    ) as Record<string, string>;
+    const gitFiles = new Map<string, Buffer>();
+    for (const [p, h] of Object.entries(manifest)) gitFiles.set(p, await ctx.store.get(h));
+    const h = await readGitHistory(gitFiles);
+    return { status: "READ", ...h };
+  } catch (e) {
+    return { status: "FAILED", commits: [], truncated: false, error: String(e).slice(0, 300) };
+  }
+}
+
 export async function runDiscovery(ctx: Ctx, jobId: string): Promise<void> {
   const [job] = await ctx.db.query<{ snapshot_id: string; org_id: string }>(
     "UPDATE discovery_jobs SET status='RUNNING', updated_at=now() WHERE id=$1 AND status='QUEUED' RETURNING snapshot_id, org_id",
@@ -39,8 +75,20 @@ export async function runDiscovery(ctx: Ctx, jobId: string): Promise<void> {
   if (!job) return;
   try {
     const files = await snapshotFiles(ctx, job.snapshot_id);
-    const a = analyseSnapshot(job.snapshot_id, files);
-    const analyzer = `${TS_ADAPTER.id}@${TS_ADAPTER.version}`;
+    const a = await analyseSnapshotFull(job.snapshot_id, files);
+    const analyzer = `${TS_ADAPTER.id}@${TS_ADAPTER.version}, ${TREE_SITTER_ADAPTER.id}@${TREE_SITTER_ADAPTER.version}`;
+    const history = await loadHistory(ctx, job.snapshot_id);
+    a.stages.splice(a.stages.length - 1, 0, {
+      id: "history",
+      status:
+        history.status === "FAILED" ? "FAILED" : history.status === "ABSENT" ? "PARTIAL" : "PASSED",
+      summary:
+        history.status === "READ"
+          ? `${history.commits.length} commits read${history.truncated ? " (newest only)" : ""} from ${history.branch ?? "HEAD"}`
+          : history.status === "ABSENT"
+            ? "No Git history: the upload had no .git folder"
+            : `Git history could not be read: ${history.error}`,
+    });
     const irBlob = await ctx.store.put(JSON.stringify(a.ir));
     const sev = (s: string) => a.findings.filter((f) => f.severity === s).length;
     const summary = {
@@ -146,6 +194,59 @@ export async function runDiscovery(ctx: Ctx, jobId: string): Promise<void> {
           f.snippet,
           f.remediation,
         ]),
+      );
+      await tx.query("INSERT INTO architectures (snapshot_id, data) VALUES ($1, $2::jsonb)", [
+        job.snapshot_id,
+        a.architecture,
+      ]);
+      await tx.query(
+        "INSERT INTO git_histories (snapshot_id, status, head, branch, commit_count, truncated, error) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        [
+          job.snapshot_id,
+          history.status,
+          history.head ?? null,
+          history.branch ?? null,
+          history.commits.length,
+          history.truncated,
+          history.error ?? null,
+        ],
+      );
+      await insertMany(
+        c,
+        "git_commits",
+        [
+          "snapshot_id",
+          "seq",
+          "sha",
+          "parents",
+          "author",
+          "authored_at",
+          "message",
+          "files",
+          "components",
+          "systems",
+          "files_truncated",
+        ],
+        history.commits.map((cm, i) => {
+          const mapped = cm.files.map((f) => ({
+            ...f,
+            component: componentForPath(a.architecture, f.path) ?? null,
+            system: systemForPath(a.architecture, f.path),
+          }));
+          return [
+            job.snapshot_id,
+            i,
+            cm.sha,
+            JSON.stringify(cm.parents),
+            cm.author,
+            cm.authoredAt,
+            cm.message,
+            JSON.stringify(mapped),
+            JSON.stringify([...new Set(mapped.map((f) => f.component).filter(Boolean))]),
+            JSON.stringify([...new Set(mapped.map((f) => f.system))]),
+            cm.filesTruncated,
+          ];
+        }),
       );
       await tx.query("UPDATE discovery_jobs SET status='SUCCEEDED', updated_at=now() WHERE id=$1", [
         jobId,

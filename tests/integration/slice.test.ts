@@ -128,7 +128,8 @@ describe("first vertical slice (spec §24)", () => {
     ])
       expect(ids).toContain(t);
     const cov = s.json.report.summary.coverage as { path: string; status: string }[];
-    expect(cov.find((c) => c.path.endsWith(".m"))?.status).toBe("detected_not_parsed");
+    expect(cov.find((c) => c.path.endsWith(".m"))?.status).toBe("parsed");
+    expect(cov.find((c) => c.path.endsWith(".cbl"))?.status).toBe("detected_not_parsed");
     expect(cov.find((c) => c.path === "src/server/interest.js")?.status).toBe("parsed");
     const secret = s.json.findings.find((f: { rule_id: string }) =>
       f.rule_id.startsWith("secret."),

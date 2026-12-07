@@ -178,8 +178,14 @@ export async function buildApp(ctx: Ctx) {
     const snap = await createSnapshot(ingest.files, ingest.excluded, ctx.store);
     const total = [...ingest.files.values()].reduce((n, b) => n + b.length, 0);
     const rowId = newId("snp");
+    let gitManifestHash: string | null = null;
+    if (ingest.git?.size) {
+      const gitManifest: Record<string, string> = {};
+      for (const [p, b] of ingest.git) gitManifest[p] = await ctx.store.put(b);
+      gitManifestHash = await ctx.store.put(JSON.stringify(gitManifest));
+    }
     await ctx.db.query(
-      "INSERT INTO repository_snapshots (id, org_id, project_id, content_id, source_name, manifest_hash, file_count, total_bytes, excluded_count, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+      "INSERT INTO repository_snapshots (id, org_id, project_id, content_id, source_name, manifest_hash, file_count, total_bytes, excluded_count, created_by, git_manifest_hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
       [
         rowId,
         u.orgId,
@@ -191,6 +197,7 @@ export async function buildApp(ctx: Ctx) {
         total,
         ingest.excluded.length,
         u.id,
+        gitManifestHash,
       ],
     );
     await ctx.db.query(
@@ -273,6 +280,88 @@ export async function buildApp(ctx: Ctx) {
       [id],
     );
     return { modules, edges, symbols };
+  });
+  app.get(`${P}/repository-snapshots/:id/architecture`, async (req) => {
+    const u = need(req, "project:read");
+    const { id } = req.params as { id: string };
+    await snapshotRow(u, id);
+    const [arch] = await ctx.db.query<{ data: unknown }>(
+      "SELECT data FROM architectures WHERE snapshot_id=$1",
+      [id],
+    );
+    if (!arch)
+      fail(
+        409,
+        "The architecture map is built during analysis, which hasn't finished for this snapshot",
+      );
+    const [hist] = await ctx.db.query<Record<string, unknown>>(
+      "SELECT status, head, branch, commit_count, truncated, error FROM git_histories WHERE snapshot_id=$1",
+      [id],
+    );
+    // Per component: how often and how recently it changed, from the commits.
+    const rows = await ctx.db.query<{
+      component: string;
+      commits: number;
+      last_at: string;
+      last_author: string;
+      last_message: string;
+      last_sha: string;
+    }>(
+      `SELECT comp AS component, count(*)::int AS commits,
+              (array_agg(authored_at ORDER BY seq))[1] AS last_at,
+              (array_agg(author ORDER BY seq))[1] AS last_author,
+              (array_agg(message ORDER BY seq))[1] AS last_message,
+              (array_agg(sha ORDER BY seq))[1] AS last_sha
+       FROM git_commits, jsonb_array_elements_text(components) AS comp
+       WHERE snapshot_id=$1 GROUP BY comp`,
+      [id],
+    );
+    const commits = await ctx.db.query<{
+      sha: string;
+      seq: number;
+      authored_at: string;
+      message: string;
+      author: string;
+    }>(
+      "SELECT sha, seq, authored_at, message, author FROM git_commits WHERE snapshot_id=$1 ORDER BY seq",
+      [id],
+    );
+    return {
+      architecture: arch!.data,
+      history: hist ?? { status: "ABSENT", commit_count: 0 },
+      activity: Object.fromEntries(rows.map((r) => [r.component, r])),
+      commits: commits.map((c) => ({ ...c, message: c.message.split("\n")[0] })),
+    };
+  });
+  app.get(`${P}/repository-snapshots/:id/history`, async (req) => {
+    const u = need(req, "project:read");
+    const { id } = req.params as { id: string };
+    const { component, system, since } = req.query as {
+      component?: string;
+      system?: string;
+      since?: string;
+    };
+    await snapshotRow(u, id);
+    const where = ["snapshot_id=$1"];
+    const params: unknown[] = [id];
+    if (component) {
+      params.push(JSON.stringify([component]));
+      where.push(`components @> $${params.length}::jsonb`);
+    }
+    if (system) {
+      params.push(JSON.stringify([system]));
+      where.push(`systems @> $${params.length}::jsonb`);
+    }
+    if (since) {
+      params.push(since);
+      where.push(
+        `seq < (SELECT seq FROM git_commits WHERE snapshot_id=$1 AND sha=$${params.length})`,
+      );
+    }
+    return ctx.db.query(
+      `SELECT sha, seq, parents, author, authored_at, message, files, components, systems, files_truncated FROM git_commits WHERE ${where.join(" AND ")} ORDER BY seq LIMIT 500`,
+      params,
+    );
   });
   app.get(`${P}/repository-snapshots/:id/file`, async (req) => {
     const u = need(req, "project:read");
